@@ -1,0 +1,230 @@
+use anyhow::Result;
+use serde::Serialize;
+
+use super::{Db, now};
+
+#[derive(Debug, Clone, sqlx::FromRow, Serialize)]
+pub struct Feed {
+    pub id: i64,
+    pub url: String,
+    pub title: String,
+    pub custom_title: Option<String>,
+    pub site_url: Option<String>,
+    pub default_topic_id: Option<i64>,
+    pub enabled: bool,
+    pub etag: Option<String>,
+    pub last_modified: Option<String>,
+    pub last_fetched_at: Option<i64>,
+    pub last_success_at: Option<i64>,
+    pub error_count: i64,
+    pub last_error: Option<String>,
+    pub created_at: i64,
+}
+
+impl Feed {
+    /// Name shown to users and the AI.
+    pub fn display_name(&self) -> &str {
+        self.custom_title
+            .as_deref()
+            .filter(|s| !s.is_empty())
+            .or(Some(self.title.as_str()).filter(|s| !s.is_empty()))
+            .unwrap_or(&self.url)
+    }
+
+    pub fn has_error(&self) -> bool {
+        self.error_count > 0
+    }
+}
+
+/// Feed row with joined topic name and article counts, for the UI.
+#[derive(Debug, Clone, sqlx::FromRow, Serialize)]
+pub struct FeedOverview {
+    #[sqlx(flatten)]
+    pub feed: Feed,
+    pub topic_name: Option<String>,
+    pub article_count: i64,
+    pub open_count: i64,
+}
+
+macro_rules! cols {
+    () => {
+        "f.id, f.url, f.title, f.custom_title, f.site_url, f.default_topic_id, f.enabled, \
+     f.etag, f.last_modified, f.last_fetched_at, f.last_success_at, f.error_count, f.last_error, f.created_at"
+    };
+}
+
+pub async fn list(db: &Db) -> Result<Vec<Feed>> {
+    Ok(sqlx::query_as::<_, Feed>(concat!("SELECT ", cols!(), " FROM feeds f ORDER BY lower(coalesce(nullif(f.custom_title, ''), nullif(f.title, ''), f.url))"))
+    .fetch_all(db)
+    .await?)
+}
+
+pub async fn overview(db: &Db) -> Result<Vec<FeedOverview>> {
+    Ok(sqlx::query_as::<_, FeedOverview>(concat!("SELECT ", cols!(), ", t.name AS topic_name,
+                (SELECT count(*) FROM articles a WHERE a.feed_id = f.id) AS article_count,
+                (SELECT count(*) FROM articles a WHERE a.feed_id = f.id AND a.status = 'open') AS open_count
+         FROM feeds f LEFT JOIN topics t ON t.id = f.default_topic_id
+         ORDER BY f.error_count > 0 DESC,
+                  lower(coalesce(nullif(f.custom_title, ''), nullif(f.title, ''), f.url))"))
+    .fetch_all(db)
+    .await?)
+}
+
+pub async fn get(db: &Db, id: i64) -> Result<Option<Feed>> {
+    Ok(sqlx::query_as::<_, Feed>(concat!("SELECT ", cols!(), " FROM feeds f WHERE f.id = ?"))
+        .bind(id)
+        .fetch_optional(db)
+        .await?)
+}
+
+pub async fn find_by_url(db: &Db, url: &str) -> Result<Option<Feed>> {
+    Ok(sqlx::query_as::<_, Feed>(concat!("SELECT ", cols!(), " FROM feeds f WHERE f.url = ?"))
+        .bind(url)
+        .fetch_optional(db)
+        .await?)
+}
+
+pub async fn failing(db: &Db) -> Result<Vec<Feed>> {
+    Ok(sqlx::query_as::<_, Feed>(concat!("SELECT ", cols!(), " FROM feeds f WHERE f.error_count > 0 AND f.enabled = 1 ORDER BY f.error_count DESC"))
+    .fetch_all(db)
+    .await?)
+}
+
+#[derive(Debug, Clone, Default)]
+pub struct NewFeed {
+    pub url: String,
+    pub custom_title: Option<String>,
+    pub site_url: Option<String>,
+    pub default_topic_id: Option<i64>,
+}
+
+/// Insert a feed; returns `None` if the URL already exists.
+pub async fn create(db: &Db, f: &NewFeed) -> Result<Option<i64>> {
+    let res = sqlx::query(
+        "INSERT INTO feeds (url, custom_title, site_url, default_topic_id, created_at)
+         VALUES (?, ?, ?, ?, ?) ON CONFLICT(url) DO NOTHING",
+    )
+    .bind(f.url.trim())
+    .bind(f.custom_title.as_deref().map(str::trim).filter(|s| !s.is_empty()))
+    .bind(&f.site_url)
+    .bind(f.default_topic_id)
+    .bind(now())
+    .execute(db)
+    .await?;
+    Ok((res.rows_affected() > 0).then(|| res.last_insert_rowid()))
+}
+
+pub async fn update(
+    db: &Db,
+    id: i64,
+    url: &str,
+    custom_title: Option<&str>,
+    default_topic_id: Option<i64>,
+    enabled: bool,
+) -> Result<()> {
+    // Changing the URL invalidates the cache validators and error state.
+    sqlx::query(
+        "UPDATE feeds SET
+            etag = CASE WHEN url = ?1 THEN etag ELSE NULL END,
+            last_modified = CASE WHEN url = ?1 THEN last_modified ELSE NULL END,
+            error_count = CASE WHEN url = ?1 THEN error_count ELSE 0 END,
+            last_error = CASE WHEN url = ?1 THEN last_error ELSE NULL END,
+            last_fetched_at = CASE WHEN url = ?1 THEN last_fetched_at ELSE NULL END,
+            url = ?1, custom_title = ?2, default_topic_id = ?3, enabled = ?4
+         WHERE id = ?5",
+    )
+    .bind(url.trim())
+    .bind(custom_title.map(str::trim).filter(|s| !s.is_empty()))
+    .bind(default_topic_id)
+    .bind(enabled)
+    .bind(id)
+    .execute(db)
+    .await?;
+    Ok(())
+}
+
+pub async fn delete(db: &Db, id: i64) -> Result<()> {
+    sqlx::query("DELETE FROM feeds WHERE id = ?").bind(id).execute(db).await?;
+    Ok(())
+}
+
+/// Mark feed as due on the next scheduler tick.
+pub async fn mark_due(db: &Db, id: i64) -> Result<()> {
+    sqlx::query("UPDATE feeds SET last_fetched_at = NULL WHERE id = ?")
+        .bind(id)
+        .execute(db)
+        .await?;
+    Ok(())
+}
+
+/// Feeds whose next poll is due. Failing feeds back off exponentially
+/// (interval * 2^(errors-1), capped at 24h).
+pub async fn due(db: &Db, interval_secs: i64, at: i64) -> Result<Vec<Feed>> {
+    Ok(sqlx::query_as::<_, Feed>(concat!("SELECT ", cols!(), " FROM feeds f
+         WHERE f.enabled = 1 AND (
+            f.last_fetched_at IS NULL OR
+            f.last_fetched_at + min(?1 * (1 << min(max(f.error_count - 1, 0), 6)), 86400) <= ?2
+         )
+         ORDER BY f.last_fetched_at IS NOT NULL, f.last_fetched_at"))
+    .bind(interval_secs)
+    .bind(at)
+    .fetch_all(db)
+    .await?)
+}
+
+pub async fn record_success(
+    db: &Db,
+    id: i64,
+    title: Option<&str>,
+    site_url: Option<&str>,
+    etag: Option<&str>,
+    last_modified: Option<&str>,
+) -> Result<()> {
+    let t = now();
+    sqlx::query(
+        "UPDATE feeds SET
+            title = coalesce(?, title),
+            site_url = coalesce(?, site_url),
+            etag = ?, last_modified = ?,
+            last_fetched_at = ?, last_success_at = ?,
+            error_count = 0, last_error = NULL
+         WHERE id = ?",
+    )
+    .bind(title.filter(|s| !s.is_empty()))
+    .bind(site_url.filter(|s| !s.is_empty()))
+    .bind(etag)
+    .bind(last_modified)
+    .bind(t)
+    .bind(t)
+    .bind(id)
+    .execute(db)
+    .await?;
+    Ok(())
+}
+
+/// 304 Not Modified: success without new content.
+pub async fn record_not_modified(db: &Db, id: i64) -> Result<()> {
+    let t = now();
+    sqlx::query(
+        "UPDATE feeds SET last_fetched_at = ?, last_success_at = ?, error_count = 0, last_error = NULL WHERE id = ?",
+    )
+    .bind(t)
+    .bind(t)
+    .bind(id)
+    .execute(db)
+    .await?;
+    Ok(())
+}
+
+pub async fn record_error(db: &Db, id: i64, error: &str) -> Result<()> {
+    let msg: String = error.chars().take(500).collect();
+    sqlx::query(
+        "UPDATE feeds SET last_fetched_at = ?, error_count = error_count + 1, last_error = ? WHERE id = ?",
+    )
+    .bind(now())
+    .bind(msg)
+    .bind(id)
+    .execute(db)
+    .await?;
+    Ok(())
+}

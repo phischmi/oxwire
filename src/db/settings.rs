@@ -1,0 +1,75 @@
+//! Runtime settings: env values are defaults, UI changes are stored in the DB.
+
+use anyhow::Result;
+use serde::Serialize;
+
+use super::Db;
+use crate::config::SettingDefaults;
+
+#[derive(Debug, Clone, Serialize, PartialEq, Eq)]
+pub struct Settings {
+    pub poll_interval_min: i64,
+    pub batch_limit: i64,
+    pub auto_ack_days: i64,
+    pub teaser_chars: i64,
+    pub retention_days: i64,
+    pub stale_ack_hours: i64,
+}
+
+/// (key, min, max)
+pub const BOUNDS: &[(&str, i64, i64)] = &[
+    ("poll_interval_min", 5, 1440),
+    ("batch_limit", 10, 500),
+    ("auto_ack_days", 1, 60),
+    ("teaser_chars", 100, 2000),
+    ("retention_days", 7, 3650),
+    ("stale_ack_hours", 1, 168),
+];
+
+pub fn clamp(key: &str, v: i64) -> i64 {
+    BOUNDS
+        .iter()
+        .find(|(k, _, _)| *k == key)
+        .map(|(_, lo, hi)| v.clamp(*lo, *hi))
+        .unwrap_or(v)
+}
+
+pub async fn load(db: &Db, d: &SettingDefaults) -> Result<Settings> {
+    let rows: Vec<(String, String)> = sqlx::query_as("SELECT key, value FROM settings")
+        .fetch_all(db)
+        .await?;
+    let get = |key: &str, default: i64| -> i64 {
+        rows.iter()
+            .find(|(k, _)| k == key)
+            .and_then(|(_, v)| v.parse().ok())
+            .map(|v| clamp(key, v))
+            .unwrap_or_else(|| clamp(key, default))
+    };
+    Ok(Settings {
+        poll_interval_min: get("poll_interval_min", d.poll_interval_min),
+        batch_limit: get("batch_limit", d.batch_limit),
+        auto_ack_days: get("auto_ack_days", d.auto_ack_days),
+        teaser_chars: get("teaser_chars", d.teaser_chars),
+        retention_days: get("retention_days", d.retention_days),
+        stale_ack_hours: get("stale_ack_hours", d.stale_ack_hours),
+    })
+}
+
+pub async fn set(db: &Db, key: &str, value: i64) -> Result<()> {
+    anyhow::ensure!(BOUNDS.iter().any(|(k, _, _)| *k == key), "unknown setting {key}");
+    sqlx::query(
+        "INSERT INTO settings (key, value) VALUES (?, ?) \
+         ON CONFLICT(key) DO UPDATE SET value = excluded.value",
+    )
+    .bind(key)
+    .bind(clamp(key, value).to_string())
+    .execute(db)
+    .await?;
+    Ok(())
+}
+
+/// Remove a stored override so the env default applies again.
+pub async fn reset(db: &Db, key: &str) -> Result<()> {
+    sqlx::query("DELETE FROM settings WHERE key = ?").bind(key).execute(db).await?;
+    Ok(())
+}
