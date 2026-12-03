@@ -1,0 +1,64 @@
+{% extends "base.html" %}
+{% block content %}
+<div class="page-head">
+  <h1>{{ t.nav_feeds }}</h1>
+  <a class="btn" href="/feeds/export.opml">{{ t.export_opml }}</a>
+</div>
+{% include "_flash.html" %}
+
+<div class="card">
+  <h2>{{ t.add_feed }}</h2>
+  <form method="post" action="/feeds">
+    <div class="form-grid">
+      <div>
+        <label for="url">{{ t.feed_url }}</label>
+        <input id="url" name="url" type="url" required placeholder="https://example.com/feed.xml">
+      </div>
+      <div>
+        <label for="custom_title">{{ t.name }} <span class="hint">({{ t.optional }})</span></label>
+        <input id="custom_title" name="custom_title" type="text" placeholder="{{ t.from_feed }}">
+      </div>
+      <div>
+        <label for="topic_id">{{ t.default_topic }} <span class="hint">({{ t.default_topic_hint_short }})</span></label>
+        <select id="topic_id" name="topic_id">
+          <option value="">{{ t.none_option }}</option>
+          {% for tp in topics %}<option value="{{ tp.id }}">{{ tp.name }}</option>{% endfor %}
+        </select>
+      </div>
+    </div>
+    <div class="form-actions"><button class="primary" type="submit">{{ t.add_and_fetch }}</button></div>
+  </form>
+</div>
+
+<div class="card">
+  {% if feeds.is_empty() %}
+    <p class="muted">{{ t.no_feeds }}</p>
+  {% else %}
+  <div class="table-wrap">
+    <table>
+      <thead><tr><th>{{ t.feed }}</th><th class="hide-sm">{{ t.default_topic }}</th><th>{{ t.status }}</th><th class="hide-sm">{{ t.unread_total }}</th><th></th></tr></thead>
+      <tbody>
+        {% for f in feeds %}{% include "feed_row.html" %}{% endfor %}
+      </tbody>
+    </table>
+  </div>
+  {% endif %}
+</div>
+
+<div class="card">
+  <h2>{{ t.import_opml }}</h2>
+  <form method="post" action="/feeds/import" enctype="multipart/form-data">
+    <div class="form-row">
+      <label for="file">{{ t.opml_file }}</label>
+      <input id="file" name="file" type="file" accept=".opml,.xml,text/xml,text/x-opml,application/xml">
+    </div>
+    <details class="form-row">
+      <summary>{{ t.or_paste_opml }}</summary>
+      <textarea name="text" placeholder="&lt;opml&gt;…&lt;/opml&gt;"></textarea>
+    </details>
+    <label class="check"><input type="checkbox" name="create_topics" value="1"> {{ t.create_topics_from_folders }}</label>
+    <p class="hint">{{ t.opml_import_hint }}</p>
+    <div class="form-actions"><button type="submit">{{ t.import }}</button></div>
+  </form>
+</div>
+{% endblock %}

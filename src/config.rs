@@ -1,0 +1,215 @@
+//! Configuration from environment variables.
+
+use std::{env, net::SocketAddr, path::PathBuf, time::Duration};
+
+use anyhow::{Context, Result, bail};
+use url::Url;
+
+/// Defaults for values that can later be overridden in the UI (stored in the
+/// `settings` table).
+#[derive(Debug, Clone)]
+pub struct SettingDefaults {
+    pub poll_interval_min: i64,
+    pub batch_limit: i64,
+    pub auto_ack_days: i64,
+    pub teaser_chars: i64,
+    pub retention_days: i64,
+    pub stale_ack_hours: i64,
+    /// 1 = articles read in the UI or a reader app are left out of digests.
+    pub skip_read: i64,
+    /// 1 = articles covered by an acknowledged digest are marked read.
+    pub read_on_ack: i64,
+}
+
+#[derive(Debug, Clone)]
+pub struct Config {
+    pub bind: SocketAddr,
+    pub data_dir: PathBuf,
+    pub database_url: String,
+    /// Public base URL without trailing slash, e.g. `https://oxwire.example.com`.
+    pub public_url: Url,
+    pub defaults: SettingDefaults,
+    pub feed_timeout: Duration,
+    pub fetch_concurrency: usize,
+    pub user_agent: String,
+    /// Optional static bearer token accepted on `/mcp` in addition to OAuth.
+    pub mcp_static_token: Option<String>,
+    /// Secret path token for the Atom feed of archived digests.
+    pub digest_feed_token: Option<String>,
+    /// Allowed OAuth redirect URIs (exact match).
+    pub oauth_redirect_uris: Vec<String>,
+    /// Additionally allow loopback redirect URIs (e.g. Claude Code).
+    pub oauth_allow_loopback: bool,
+    pub access_token_ttl: Duration,
+    pub refresh_token_ttl: Duration,
+    pub log_json: bool,
+    /// Time zone for displaying timestamps in the UI.
+    pub timezone: chrono_tz::Tz,
+}
+
+fn var(name: &str) -> Option<String> {
+    env::var(name)
+        .ok()
+        .map(|v| v.trim().to_string())
+        .filter(|v| !v.is_empty())
+}
+
+fn parse_var<T: std::str::FromStr>(name: &str, default: T) -> Result<T>
+where
+    T::Err: std::fmt::Display,
+{
+    match var(name) {
+        None => Ok(default),
+        Some(v) => v
+            .parse::<T>()
+            .map_err(|e| anyhow::anyhow!("invalid value for {name}: {e}")),
+    }
+}
+
+fn parse_bool(name: &str, default: bool) -> Result<bool> {
+    match var(name).as_deref().map(str::to_ascii_lowercase).as_deref() {
+        None => Ok(default),
+        Some("1" | "true" | "yes" | "on") => Ok(true),
+        Some("0" | "false" | "no" | "off") => Ok(false),
+        Some(other) => bail!("invalid boolean for {name}: {other}"),
+    }
+}
+
+impl Config {
+    pub fn from_env() -> Result<Self> {
+        let bind: SocketAddr = parse_var("OXWIRE_BIND", "0.0.0.0:8080".parse().unwrap())?;
+        let data_dir = PathBuf::from(var("OXWIRE_DATA_DIR").unwrap_or_else(|| "/data".into()));
+        let database_url = var("OXWIRE_DATABASE_URL")
+            .unwrap_or_else(|| format!("sqlite://{}", data_dir.join("oxwire.db").display()));
+
+        let public_raw =
+            var("OXWIRE_PUBLIC_URL").unwrap_or_else(|| format!("http://localhost:{}", bind.port()));
+        let public_url = Url::parse(public_raw.trim_end_matches('/'))
+            .with_context(|| format!("OXWIRE_PUBLIC_URL is not a valid URL: {public_raw}"))?;
+        if public_url.path() != "/" {
+            bail!("OXWIRE_PUBLIC_URL must not contain a path (got {public_url})");
+        }
+
+        let defaults = SettingDefaults {
+            poll_interval_min: parse_var("OXWIRE_POLL_INTERVAL_MIN", 30)?,
+            batch_limit: parse_var("OXWIRE_BATCH_LIMIT", 150)?,
+            auto_ack_days: parse_var("OXWIRE_AUTO_ACK_DAYS", 3)?,
+            teaser_chars: parse_var("OXWIRE_TEASER_CHARS", 500)?,
+            retention_days: parse_var("OXWIRE_RETENTION_DAYS", 90)?,
+            stale_ack_hours: parse_var("OXWIRE_STALE_ACK_HOURS", 10)?,
+            skip_read: i64::from(parse_var("OXWIRE_DIGEST_SKIP_READ", true)?),
+            read_on_ack: i64::from(parse_var("OXWIRE_DIGEST_MARKS_READ", true)?),
+        };
+
+        let mcp_static_token = var("OXWIRE_MCP_TOKEN");
+        if let Some(t) = &mcp_static_token
+            && t.len() < 32
+        {
+            bail!("OXWIRE_MCP_TOKEN must be at least 32 characters long");
+        }
+        let digest_feed_token = var("OXWIRE_DIGEST_FEED_TOKEN");
+        if let Some(t) = &digest_feed_token
+            && t.len() < 16
+        {
+            bail!("OXWIRE_DIGEST_FEED_TOKEN must be at least 16 characters long");
+        }
+
+        let oauth_redirect_uris = var("OXWIRE_OAUTH_REDIRECT_URIS")
+            .unwrap_or_else(|| {
+                "https://claude.ai/api/mcp/auth_callback,https://claude.com/api/mcp/auth_callback"
+                    .into()
+            })
+            .split(',')
+            .map(|s| s.trim().to_string())
+            .filter(|s| !s.is_empty())
+            .collect();
+
+        Ok(Self {
+            bind,
+            data_dir,
+            database_url,
+            public_url,
+            defaults,
+            feed_timeout: Duration::from_secs(parse_var("OXWIRE_FEED_TIMEOUT_SECS", 20)?),
+            fetch_concurrency: parse_var("OXWIRE_FETCH_CONCURRENCY", 4usize)?.max(1),
+            user_agent: var("OXWIRE_USER_AGENT").unwrap_or_else(|| {
+                format!(
+                    "oxwire/{} (+self-hosted feed aggregator)",
+                    env!("CARGO_PKG_VERSION")
+                )
+            }),
+            mcp_static_token,
+            digest_feed_token,
+            oauth_redirect_uris,
+            oauth_allow_loopback: parse_bool("OXWIRE_OAUTH_ALLOW_LOOPBACK", false)?,
+            access_token_ttl: Duration::from_secs(parse_var("OXWIRE_ACCESS_TOKEN_TTL_SECS", 3600)?),
+            refresh_token_ttl: Duration::from_secs(
+                parse_var::<u64>("OXWIRE_REFRESH_TOKEN_TTL_DAYS", 180)? * 86_400,
+            ),
+            log_json: var("OXWIRE_LOG_FORMAT").as_deref() != Some("pretty"),
+            timezone: match var("OXWIRE_TIMEZONE").or_else(|| var("TZ")) {
+                None => chrono_tz::Europe::Berlin,
+                Some(tz) => tz
+                    .parse()
+                    .map_err(|_| anyhow::anyhow!("unknown time zone in OXWIRE_TIMEZONE: {tz}"))?,
+            },
+        })
+    }
+
+    /// Config suitable for tests: in-memory-ish DB path supplied by caller.
+    pub fn for_tests(database_url: String) -> Self {
+        Self {
+            bind: "127.0.0.1:0".parse().unwrap(),
+            data_dir: PathBuf::from("."),
+            database_url,
+            public_url: Url::parse("http://localhost:8080").unwrap(),
+            defaults: SettingDefaults {
+                poll_interval_min: 30,
+                batch_limit: 150,
+                auto_ack_days: 3,
+                teaser_chars: 500,
+                retention_days: 90,
+                stale_ack_hours: 10,
+                skip_read: 1,
+                read_on_ack: 1,
+            },
+            feed_timeout: Duration::from_secs(5),
+            fetch_concurrency: 2,
+            user_agent: "oxwire-test".into(),
+            mcp_static_token: None,
+            digest_feed_token: None,
+            oauth_redirect_uris: vec!["https://claude.ai/api/mcp/auth_callback".into()],
+            oauth_allow_loopback: false,
+            access_token_ttl: Duration::from_secs(3600),
+            refresh_token_ttl: Duration::from_secs(180 * 86_400),
+            log_json: false,
+            timezone: chrono_tz::Europe::Berlin,
+        }
+    }
+
+    /// Base URL as string without trailing slash.
+    pub fn base(&self) -> String {
+        self.public_url.as_str().trim_end_matches('/').to_string()
+    }
+
+    /// The canonical MCP resource URL (`<public>/mcp`).
+    pub fn mcp_resource(&self) -> String {
+        format!("{}/mcp", self.base())
+    }
+
+    /// Host values accepted by the MCP transport's DNS-rebinding protection.
+    pub fn mcp_allowed_hosts(&self) -> Vec<String> {
+        let mut hosts = vec![
+            "localhost".to_string(),
+            "127.0.0.1".to_string(),
+            "::1".to_string(),
+        ];
+        if let Some(h) = self.public_url.host_str() {
+            hosts.push(h.to_string());
+            if let Some(p) = self.public_url.port() {
+                hosts.push(format!("{h}:{p}"));
+            }
+        }
+        hosts
+    }
+}

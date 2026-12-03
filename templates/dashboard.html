@@ -1,0 +1,97 @@
+{% extends "base.html" %}
+{% block content %}
+<div class="page-head">
+  <h1>{{ t.nav_dashboard }}</h1>
+  <form method="post" action="/poll-all" hx-post="/poll-all" hx-swap="outerHTML">
+    <button type="submit">↻ {{ t.poll_all }}</button>
+  </form>
+</div>
+{% include "_flash.html" %}
+
+<div class="grid">
+  <div class="card {{ ack_class }}">
+    <div class="stat-label">{{ t.last_ack }}</div>
+    <div class="stat-value">{{ ack_headline }}</div>
+    <div class="stat-sub">{{ ack_abs }}</div>
+    <div class="stat-sub">{{ t.last_ai_fetch }}: {{ last_pending_call }}</div>
+    {% if ack_class == "warn" || ack_class == "danger" %}
+    <div class="stat-sub mt-s"><strong>{{ stale_warning }}</strong></div>
+    {% endif %}
+  </div>
+  <div class="card">
+    <div class="stat-label">{{ t.pending_for_digest }}</div>
+    <div class="stat-value">{{ open }}</div>
+    <div class="stat-sub">{{ oldest_open }}</div>
+  </div>
+  <a class="card card-link" href="/articles">
+    <div class="stat-label">{{ t.unread }}</div>
+    <div class="stat-value">{{ unread }}</div>
+    <div class="stat-sub">{{ t.read_now }} →</div>
+  </a>
+  <div class="card {% if !failing.is_empty() %}warn{% endif %}">
+    <div class="stat-label">{{ t.nav_feeds }}</div>
+    <div class="stat-value">{{ feed_count }}</div>
+    <div class="stat-sub">{{ feeds_sub }}</div>
+  </div>
+</div>
+
+{% if !failing.is_empty() %}
+<div class="card">
+  <h2>{{ t.failing_feeds }}</h2>
+  <div class="table-wrap">
+    <table>
+      <thead><tr><th>{{ t.feed }}</th><th>{{ t.error }}</th><th class="hide-sm">{{ t.last_ok }}</th><th></th></tr></thead>
+      <tbody>
+      {% for f in failing %}
+        <tr>
+          <td><a href="/feeds/{{ f.id }}">{{ f.name }}</a><div class="muted small break">{{ f.url }}</div></td>
+          <td><span class="badge danger">{{ f.error_count }}×</span>
+            {% if let Some(e) = f.last_error %}<div class="small break">{{ e }}</div>{% endif %}</td>
+          <td class="hide-sm small nowrap">{{ f.last_success }}</td>
+          <td class="actions">
+            <form method="post" action="/feeds/{{ f.id }}/refresh" class="inline">
+              <button class="sm" type="submit">{{ t.retry }}</button>
+            </form>
+          </td>
+        </tr>
+      {% endfor %}
+      </tbody>
+    </table>
+  </div>
+</div>
+{% endif %}
+
+<div class="grid wide">
+  <div class="card">
+    <div class="page-head mb-s">
+      <h2 class="m0">{{ t.latest_unread }}</h2>
+      <a class="small" href="/articles">{{ t.all }} →</a>
+    </div>
+    {% if recent.is_empty() %}
+      <p class="muted">{{ t.no_unread }}</p>
+    {% else %}
+    <ul class="list compact">
+      {% for a in recent %}
+      <li>
+        <div class="article-title"><a href="/articles/{{ a.id }}">{{ a.title }}</a></div>
+        <div class="article-meta">{{ a.feed }} · <span title="{{ a.when_abs }}">{{ a.when }}</span></div>
+      </li>
+      {% endfor %}
+    </ul>
+    {% endif %}
+  </div>
+  <div class="card">
+    <div class="page-head mb-s">
+      <h2 class="m0">{{ t.last_digest }}</h2>
+      <a class="small" href="/digests">{{ t.nav_digests }} →</a>
+    </div>
+    {% if let Some((id, when, preview)) = last_digest %}
+      <p class="muted small">{{ when }}</p>
+      <p>{{ preview }}</p>
+      <a class="btn sm" href="/digests/{{ id }}">{{ t.read_digest }}</a>
+    {% else %}
+      <p class="muted">{{ t.no_digest_yet }}</p>
+    {% endif %}
+  </div>
+</div>
+{% endblock %}

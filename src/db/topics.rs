@@ -1,0 +1,87 @@
+use anyhow::Result;
+use serde::Serialize;
+
+use super::{Db, now};
+
+/// Name of the implicit catch-all topic. It is not stored in the DB.
+pub const FALLBACK_TOPIC: &str = "Sonstiges";
+pub const FALLBACK_DESCRIPTION: &str =
+    "Alles, was keinem der anderen Themen eindeutig zugeordnet werden kann.";
+
+#[derive(Debug, Clone, sqlx::FromRow, Serialize)]
+pub struct Topic {
+    pub id: i64,
+    pub name: String,
+    pub description: String,
+    pub sort_order: i64,
+}
+
+pub async fn list(db: &Db) -> Result<Vec<Topic>> {
+    Ok(sqlx::query_as::<_, Topic>(
+        "SELECT id, name, description, sort_order FROM topics ORDER BY sort_order, name",
+    )
+    .fetch_all(db)
+    .await?)
+}
+
+pub async fn get(db: &Db, id: i64) -> Result<Option<Topic>> {
+    Ok(sqlx::query_as::<_, Topic>(
+        "SELECT id, name, description, sort_order FROM topics WHERE id = ?",
+    )
+    .bind(id)
+    .fetch_optional(db)
+    .await?)
+}
+
+pub async fn find_by_name(db: &Db, name: &str) -> Result<Option<Topic>> {
+    Ok(sqlx::query_as::<_, Topic>(
+        "SELECT id, name, description, sort_order FROM topics WHERE name = ? COLLATE NOCASE",
+    )
+    .bind(name.trim())
+    .fetch_optional(db)
+    .await?)
+}
+
+pub async fn create(db: &Db, name: &str, description: &str, sort_order: i64) -> Result<i64> {
+    let id = sqlx::query(
+        "INSERT INTO topics (name, description, sort_order, created_at) VALUES (?, ?, ?, ?)",
+    )
+    .bind(name.trim())
+    .bind(description.trim())
+    .bind(sort_order)
+    .bind(now())
+    .execute(db)
+    .await?
+    .last_insert_rowid();
+    Ok(id)
+}
+
+pub async fn update(
+    db: &Db,
+    id: i64,
+    name: &str,
+    description: &str,
+    sort_order: i64,
+) -> Result<()> {
+    sqlx::query("UPDATE topics SET name = ?, description = ?, sort_order = ? WHERE id = ?")
+        .bind(name.trim())
+        .bind(description.trim())
+        .bind(sort_order)
+        .bind(id)
+        .execute(db)
+        .await?;
+    Ok(())
+}
+
+pub async fn delete(db: &Db, id: i64) -> Result<()> {
+    sqlx::query("DELETE FROM topics WHERE id = ?")
+        .bind(id)
+        .execute(db)
+        .await?;
+    Ok(())
+}
+
+/// True if the name collides with the implicit fallback topic.
+pub fn is_reserved(name: &str) -> bool {
+    name.trim().eq_ignore_ascii_case(FALLBACK_TOPIC)
+}

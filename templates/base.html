@@ -1,0 +1,40 @@
+<!doctype html>
+<html lang="{{ lang.code() }}">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <meta name="color-scheme" content="light dark">
+  <meta name="referrer" content="same-origin">
+  <meta name="htmx-config" content='{"includeIndicatorStyles":false,"allowEval":false}'>
+  <title>{{ title }} · oxwire</title>
+  <link rel="icon" href="/static/favicon.svg" type="image/svg+xml">
+  <link rel="stylesheet" href="/static/app.css?v={{ crate::web::ASSET_VERSION }}">
+  <script src="/static/app.js?v={{ crate::web::ASSET_VERSION }}"></script>
+  <script src="/static/htmx.min.js?v={{ crate::web::ASSET_VERSION }}" defer></script>
+</head>
+<body hx-boost="false">
+  <header class="topbar">
+    <div class="topbar-inner">
+      <a class="brand" href="/"><span class="brand-dot"></span>oxwire</a>
+      {% if !nav.is_empty() %}
+      <nav class="main">
+        <a href="/" {% if nav == "dashboard" %}class="active"{% endif %}>{{ t.nav_dashboard }}</a>
+        <a href="/articles" {% if nav == "articles" %}class="active"{% endif %}>{{ t.nav_articles }}</a>
+        <a href="/feeds" {% if nav == "feeds" %}class="active"{% endif %}>{{ t.nav_feeds }}</a>
+        <a href="/topics" {% if nav == "topics" %}class="active"{% endif %}>{{ t.nav_topics }}</a>
+        <a href="/digests" {% if nav == "digests" %}class="active"{% endif %}>{{ t.nav_digests }}</a>
+        <a href="/settings" {% if nav == "settings" %}class="active"{% endif %}>{{ t.nav_settings }}</a>
+      </nav>
+      {% else %}
+      <div class="spacer"></div>
+      {% endif %}
+      <a class="lang-toggle" href="/lang/{{ lang.other().code() }}" hreflang="{{ lang.other().code() }}"
+         title="{{ t.switch_lang }}" aria-label="{{ t.switch_lang }}">{{ lang.other().label() }}</a>
+      <button id="theme-toggle" class="theme-toggle" type="button" title="{{ t.toggle_theme }}" aria-label="{{ t.toggle_theme }}">☾</button>
+    </div>
+  </header>
+  <main>
+    {% block content %}{% endblock %}
+  </main>
+</body>
+</html>

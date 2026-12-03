@@ -1,0 +1,116 @@
+{% extends "base.html" %}
+{% block content %}
+<div class="page-head"><h1>{{ t.nav_settings }}</h1></div>
+{% include "_flash.html" %}
+
+<div class="card">
+  <h2>{{ t.fetch_and_digest }}</h2>
+  <form method="post" action="/settings">
+    <div class="form-row">
+      <input type="hidden" name="skip_read" value="0">
+      <label class="check"><input type="checkbox" name="skip_read" value="1" {% if skip_read %}checked{% endif %}> {{ t.skip_read_label }}</label>
+      <div class="hint">{{ t.skip_read_hint }}</div>
+    </div>
+    <div class="form-row">
+      <input type="hidden" name="read_on_ack" value="0">
+      <label class="check"><input type="checkbox" name="read_on_ack" value="1" {% if read_on_ack %}checked{% endif %}> {{ t.read_on_ack_label }}</label>
+      <div class="hint">{{ t.read_on_ack_hint }}</div>
+    </div>
+    <div class="form-grid">
+      {% for s in settings %}
+      <div>
+        <label for="{{ s.key }}">{{ s.label }}</label>
+        <input id="{{ s.key }}" name="{{ s.key }}" type="number" min="{{ s.min }}" max="{{ s.max }}" value="{{ s.value }}">
+        <div class="hint">{{ s.hint }} {{ t.default_value }}: {{ s.default }} ({{ t.empty_is_default }}).</div>
+      </div>
+      {% endfor %}
+    </div>
+    <div class="form-actions"><button class="primary" type="submit">{{ t.save }}</button></div>
+  </form>
+</div>
+
+<div class="card" id="reader-api">
+  <h2>{{ t.reader_apps }}</h2>
+  <p>{{ t.reader_apps_intro }}</p>
+  <table class="small kv">
+    <tr><th>{{ t.server_url }}</th><td><code class="mono break">{{ greader_url }}</code></td></tr>
+    <tr><th>{{ t.username }}</th><td><code class="mono">{{ greader_user }}</code></td></tr>
+    <tr><th>{{ t.password }}</th><td>
+      {% if let Some(pw) = new_password %}<code class="mono big break">{{ pw }}</code><div class="hint">{{ t.password_shown_once }}</div>
+      {% else if greader_enabled %}{{ t.password_set }}{% else %}<span class="muted">{{ t.password_not_set }}</span>{% endif %}
+    </td></tr>
+    <tr><th>{{ t.signed_in_apps }}</th><td>{{ greader_sessions }}</td></tr>
+  </table>
+  <form method="post" action="/settings/reader" class="form-actions mt">
+    <input name="user" type="text" value="{{ greader_user }}" aria-label="{{ t.username }}" class="w-auto" maxlength="60" required>
+    <button class="primary" type="submit" name="action" value="password">{% if greader_enabled %}{{ t.new_password }}{% else %}{{ t.enable_reader_api }}{% endif %}</button>
+    {% if greader_enabled %}
+    <button class="danger" type="submit" name="action" value="disable" formnovalidate>{{ t.disable_reader_api }}</button>
+    {% endif %}
+  </form>
+  <p class="hint">{{ t.reader_apps_hint }}</p>
+</div>
+
+<div class="card">
+  <h2>{{ t.mcp_connector }}</h2>
+  <p>{{ t.mcp_url_intro }}</p>
+  <p><code class="mono break big">{{ mcp_url }}</code></p>
+  <p class="muted small">{{ t.mcp_auth_hint }}
+    {% if static_token %}{{ t.mcp_static_token_active }}{% endif %}</p>
+
+  <h3 class="mt">{{ t.connected_clients }}</h3>
+  {% if clients.is_empty() %}
+    <p class="muted">{{ t.no_clients }}</p>
+  {% else %}
+  <div class="table-wrap">
+    <table>
+      <thead><tr><th>Client</th><th class="hide-sm">{{ t.connected_since }}</th><th>{{ t.last_active }}</th><th></th></tr></thead>
+      <tbody>
+      {% for c in clients %}
+      <tr>
+        <td><strong>{{ c.name }}</strong> <span class="badge">{{ c.kind }}</span><div class="muted small mono break">{{ c.client_id }}</div></td>
+        <td class="hide-sm nowrap small">{{ c.connected }}</td>
+        <td class="nowrap small">{{ c.last_used }}</td>
+        <td class="actions">
+          <form method="post" action="/settings/clients/revoke" hx-post="/settings/clients/revoke" hx-target="closest tr" hx-swap="outerHTML"
+                hx-confirm="{{ c.revoke_confirm }}">
+            <input type="hidden" name="client_id" value="{{ c.client_id }}">
+            <button class="sm danger" type="submit">{{ t.disconnect }}</button>
+          </form>
+        </td>
+      </tr>
+      {% endfor %}
+      </tbody>
+    </table>
+  </div>
+  {% endif %}
+</div>
+
+<div class="card">
+  <h2>{{ t.atom_title }}</h2>
+  {% if let Some(u) = atom_url %}
+    <p>{{ t.atom_intro }}</p>
+    <p><code class="mono break">{{ u }}</code></p>
+    <p class="hint">{{ t.atom_secret_hint }}</p>
+  {% else %}
+    <p class="muted">{{ t.atom_disabled }}</p>
+  {% endif %}
+</div>
+
+<div class="card">
+  <h2>{{ t.language }}</h2>
+  <div class="form-actions">
+    <a class="btn {% if lang.code() == "de" %}primary{% endif %}" href="/lang/de">Deutsch</a>
+    <a class="btn {% if lang.code() == "en" %}primary{% endif %}" href="/lang/en">English</a>
+  </div>
+  <p class="hint">{{ t.language_hint }}</p>
+</div>
+
+<div class="card danger">
+  <h2>{{ t.maintenance }}</h2>
+  <p class="small">{{ ack_all_text }}</p>
+  <form method="post" action="/settings/ack-all" hx-post="/settings/ack-all" hx-confirm="{{ ack_all_confirm }}" hx-target="body">
+    <button class="danger" type="submit" {% if open == 0 %}disabled{% endif %}>{{ t.ack_all }}</button>
+  </form>
+</div>
+{% endblock %}

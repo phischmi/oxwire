@@ -1,0 +1,49 @@
+{% extends "base.html" %}
+{% block content %}
+<div class="page-head"><h1>{{ t.nav_topics }}</h1></div>
+{% include "_flash.html" %}
+
+<p class="muted">{{ t.topics_intro }}</p>
+
+<div class="card">
+  <h2>{{ t.new_topic }}</h2>
+  <form method="post" action="/topics">
+    <div class="form-grid">
+      <div><label for="name">{{ t.name }}</label><input id="name" name="name" type="text" required maxlength="60"></div>
+      <div><label for="sort_order">{{ t.order }}</label><input id="sort_order" name="sort_order" type="number" value="{{ next_order }}"></div>
+    </div>
+    <div class="form-row mt">
+      <label for="description">{{ t.description }}</label>
+      <textarea id="description" name="description" rows="2" placeholder="{{ t.topic_desc_placeholder }}"></textarea>
+    </div>
+    <div class="form-actions"><button class="primary" type="submit">{{ t.create }}</button></div>
+  </form>
+</div>
+
+{% for v in topics %}
+<div class="card" id="topic-{{ v.t.id }}">
+  <form method="post" action="/topics/{{ v.t.id }}">
+    <div class="form-grid">
+      <div><label>{{ t.name }}</label><input name="name" type="text" required maxlength="60" value="{{ v.t.name }}"></div>
+      <div><label>{{ t.order }}</label><input name="sort_order" type="number" value="{{ v.t.sort_order }}"></div>
+    </div>
+    <div class="form-row mt">
+      <label>{{ t.description }}</label>
+      <textarea name="description" rows="2">{{ v.t.description }}</textarea>
+      <div class="hint">{{ v.feeds_hint }} · <a href="/articles?topic={{ v.t.id }}">{{ t.read_topic }} →</a></div>
+    </div>
+    <div class="form-actions">
+      <button type="submit">{{ t.save }}</button>
+      <button class="danger" type="submit" formaction="/topics/{{ v.t.id }}/delete"
+              hx-post="/topics/{{ v.t.id }}/delete" hx-target="#topic-{{ v.t.id }}" hx-swap="outerHTML"
+              hx-confirm="{{ v.delete_confirm }}">{{ t.delete }}</button>
+    </div>
+  </form>
+</div>
+{% endfor %}
+
+<div class="card dim">
+  <div class="page-head mb-s"><h3 class="m0">{{ fallback_name }}</h3><span class="badge">{{ t.always_present }}</span></div>
+  <p class="muted small m0">{{ t.fallback_description }}</p>
+</div>
+{% endblock %}
