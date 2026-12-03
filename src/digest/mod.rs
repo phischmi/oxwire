@@ -1,0 +1,452 @@
+//! Batch / acknowledgement logic – the core of oxwire.
+//!
+//! * [`DigestService::create_batch`] snapshots the oldest open articles into a
+//!   batch. It never changes article status, so calling it repeatedly without
+//!   an ack consumes nothing.
+//! * [`DigestService::ack_batch`] marks exactly the articles of that batch as
+//!   acknowledged (idempotent) and optionally archives the digest text.
+//! * [`DigestService::housekeeping`] auto-acks articles that stayed open too
+//!   long and prunes old data.
+//!
+//! The MCP tools are a thin layer over this service. A later internal LLM
+//! provider (see [`provider`]) uses the very same calls.
+
+pub mod provider;
+
+use std::sync::Arc;
+
+use anyhow::Result;
+use schemars::JsonSchema;
+use serde::Serialize;
+use tracing::{info, warn};
+
+use crate::{
+    config::Config,
+    db::{self, Db, settings::Settings},
+    text::truncate,
+    util::{random_token, ts_rfc3339},
+};
+
+/// Hard upper bound for a single batch regardless of settings / tool input.
+pub const MAX_BATCH: i64 = 500;
+/// Unacknowledged batches are forgotten after this many days.
+pub const BATCH_TTL_DAYS: i64 = 7;
+
+#[derive(Clone)]
+pub struct DigestService {
+    db: Db,
+    cfg: Arc<Config>,
+}
+
+#[derive(Debug, Clone, Serialize, JsonSchema)]
+pub struct PendingArticle {
+    /// Internal article id.
+    pub id: i64,
+    /// Name of the feed the article came from.
+    pub feed: String,
+    /// Default topic configured for the feed. Only a hint – assign each article individually.
+    pub default_topic: Option<String>,
+    pub title: String,
+    /// Teaser/summary from the feed, HTML stripped and shortened.
+    pub summary: String,
+    pub url: Option<String>,
+    /// Publication date (RFC 3339, UTC) if the feed provides one.
+    pub published_at: Option<String>,
+}
+
+#[derive(Debug, Clone, Serialize, JsonSchema)]
+pub struct PendingBatch {
+    /// Pass this to `ack_batch` after the digest was delivered. `null` if nothing is pending.
+    pub batch_id: Option<String>,
+    /// Number of articles in this batch.
+    pub batch_size: usize,
+    /// Number of open articles in total (including this batch).
+    pub total_pending: i64,
+    /// Open articles that did not fit into this batch.
+    pub remaining_after_batch: i64,
+    pub articles: Vec<PendingArticle>,
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, JsonSchema)]
+#[serde(rename_all = "snake_case")]
+pub enum AckStatus {
+    /// The batch was acknowledged now.
+    Acknowledged,
+    /// The batch had already been acknowledged earlier – nothing changed.
+    AlreadyAcknowledged,
+    /// No such batch (wrong id or expired). Its articles stay open.
+    UnknownBatch,
+}
+
+#[derive(Debug, Clone, Serialize, JsonSchema)]
+pub struct AckOutcome {
+    pub status: AckStatus,
+    pub batch_id: String,
+    /// Articles switched from open to acknowledged by this call.
+    pub acked_now: i64,
+    /// Articles of this batch that were already acknowledged before (e.g. by an overlapping batch).
+    pub already_acked: i64,
+    /// When the batch was acknowledged (RFC 3339).
+    pub acked_at: Option<String>,
+    /// Whether a digest text is archived for this batch.
+    pub digest_archived: bool,
+    /// Open articles remaining after this call.
+    pub still_pending: i64,
+    /// Human-readable summary of what happened.
+    pub message: String,
+}
+
+#[derive(sqlx::FromRow)]
+struct PendingRow {
+    id: i64,
+    feed_name: String,
+    topic_name: Option<String>,
+    title: String,
+    summary: String,
+    url: Option<String>,
+    published_at: Option<i64>,
+}
+
+#[derive(sqlx::FromRow)]
+struct BatchRow {
+    article_count: i64,
+    acked_at: Option<i64>,
+    acked_count: Option<i64>,
+    digest_id: Option<i64>,
+}
+
+#[derive(Debug, Default, Clone, Copy)]
+pub struct HousekeepingReport {
+    pub auto_acked: u64,
+    pub batches_pruned: u64,
+    pub articles_pruned: u64,
+}
+
+impl DigestService {
+    pub fn new(db: Db, cfg: Arc<Config>) -> Self {
+        Self { db, cfg }
+    }
+
+    pub fn db(&self) -> &Db {
+        &self.db
+    }
+
+    pub async fn settings(&self) -> Result<Settings> {
+        db::settings::load(&self.db, &self.cfg.defaults).await
+    }
+
+    /// Snapshot the oldest open articles into a new batch.
+    pub async fn create_batch(&self, limit: Option<i64>) -> Result<PendingBatch> {
+        let settings = self.settings().await?;
+        let limit = limit.unwrap_or(settings.batch_limit).clamp(1, MAX_BATCH);
+        let teaser = settings.teaser_chars as usize;
+
+        let mut tx = db::begin_write(&self.db).await?;
+        let total_pending: i64 =
+            sqlx::query_scalar("SELECT count(*) FROM articles WHERE status = 'open'")
+                .fetch_one(&mut *tx)
+                .await?;
+        let rows: Vec<PendingRow> = sqlx::query_as(
+            "SELECT a.id,
+                    coalesce(nullif(f.custom_title, ''), nullif(f.title, ''), f.url) AS feed_name,
+                    t.name AS topic_name, a.title, a.summary, a.url, a.published_at
+             FROM articles a
+             JOIN feeds f ON f.id = a.feed_id
+             LEFT JOIN topics t ON t.id = f.default_topic_id
+             WHERE a.status = 'open'
+             ORDER BY a.first_seen_at, a.id
+             LIMIT ?",
+        )
+        .bind(limit)
+        .fetch_all(&mut *tx)
+        .await?;
+
+        if rows.is_empty() {
+            tx.commit().await?;
+            return Ok(PendingBatch {
+                batch_id: None,
+                batch_size: 0,
+                total_pending,
+                remaining_after_batch: 0,
+                articles: vec![],
+            });
+        }
+
+        let batch_id = format!("b_{}", random_token(12));
+        sqlx::query("INSERT INTO batches (id, created_at, article_count) VALUES (?, ?, ?)")
+            .bind(&batch_id)
+            .bind(db::now())
+            .bind(rows.len() as i64)
+            .execute(&mut *tx)
+            .await?;
+        for r in &rows {
+            sqlx::query("INSERT INTO batch_articles (batch_id, article_id) VALUES (?, ?)")
+                .bind(&batch_id)
+                .bind(r.id)
+                .execute(&mut *tx)
+                .await?;
+        }
+        tx.commit().await?;
+
+        let batch_size = rows.len();
+        let articles = rows
+            .into_iter()
+            .map(|r| PendingArticle {
+                id: r.id,
+                feed: r.feed_name,
+                default_topic: r.topic_name,
+                title: r.title,
+                summary: truncate(&r.summary, teaser),
+                url: r.url,
+                published_at: r.published_at.map(ts_rfc3339),
+            })
+            .collect();
+        info!(%batch_id, batch_size, total_pending, "batch created");
+        Ok(PendingBatch {
+            batch_id: Some(batch_id),
+            batch_size,
+            total_pending,
+            remaining_after_batch: total_pending - batch_size as i64,
+            articles,
+        })
+    }
+
+    /// Acknowledge a batch. Idempotent; unknown ids are not an error.
+    pub async fn ack_batch(
+        &self,
+        batch_id: &str,
+        digest_text: Option<&str>,
+        source: &str,
+    ) -> Result<AckOutcome> {
+        let batch_id = batch_id.trim();
+        let digest_text = digest_text.map(str::trim).filter(|t| !t.is_empty());
+        let now = db::now();
+        let mut tx = db::begin_write(&self.db).await?;
+
+        let batch: Option<BatchRow> = sqlx::query_as(
+            "SELECT article_count, acked_at, acked_count, digest_id FROM batches WHERE id = ?",
+        )
+        .bind(batch_id)
+        .fetch_optional(&mut *tx)
+        .await?;
+
+        let Some(batch) = batch else {
+            tx.commit().await?;
+            let still_pending = db::articles::count_open(&self.db).await?;
+            warn!(%batch_id, "ack for unknown batch");
+            return Ok(AckOutcome {
+                status: AckStatus::UnknownBatch,
+                batch_id: batch_id.to_string(),
+                acked_now: 0,
+                already_acked: 0,
+                acked_at: None,
+                digest_archived: false,
+                still_pending,
+                message: format!(
+                    "Batch '{batch_id}' ist unbekannt oder abgelaufen. Es wurde nichts quittiert; \
+                     die Artikel bleiben offen und kommen beim nächsten get_pending_articles wieder."
+                ),
+            });
+        };
+
+        let members: i64 =
+            sqlx::query_scalar("SELECT count(*) FROM batch_articles WHERE batch_id = ?")
+                .bind(batch_id)
+                .fetch_one(&mut *tx)
+                .await?;
+
+        // Already acknowledged: change nothing, except archiving a digest that
+        // was not sent the first time.
+        if let Some(acked_at) = batch.acked_at {
+            let mut digest_archived = batch.digest_id.is_some();
+            if !digest_archived && let Some(text) = digest_text {
+                let id = insert_digest(&mut tx, batch_id, source, members, text, now).await?;
+                sqlx::query("UPDATE batches SET digest_id = ? WHERE id = ?")
+                    .bind(id)
+                    .bind(batch_id)
+                    .execute(&mut *tx)
+                    .await?;
+                digest_archived = true;
+            }
+            tx.commit().await?;
+            let still_pending = db::articles::count_open(&self.db).await?;
+            return Ok(AckOutcome {
+                status: AckStatus::AlreadyAcknowledged,
+                batch_id: batch_id.to_string(),
+                acked_now: 0,
+                already_acked: members,
+                acked_at: Some(ts_rfc3339(acked_at)),
+                digest_archived,
+                still_pending,
+                message: format!(
+                    "Batch '{batch_id}' wurde bereits am {} quittiert ({} Artikel). Nichts geändert.",
+                    ts_rfc3339(acked_at),
+                    batch.acked_count.unwrap_or(batch.article_count)
+                ),
+            });
+        }
+
+        let acked_now = sqlx::query(
+            "UPDATE articles
+             SET status = 'acked', acked_at = ?1, ack_reason = 'batch', acked_batch_id = ?2
+             WHERE status = 'open'
+               AND id IN (SELECT article_id FROM batch_articles WHERE batch_id = ?2)",
+        )
+        .bind(now)
+        .bind(batch_id)
+        .execute(&mut *tx)
+        .await?
+        .rows_affected() as i64;
+
+        let digest_id = match digest_text {
+            Some(text) => Some(insert_digest(&mut tx, batch_id, source, members, text, now).await?),
+            None => None,
+        };
+        sqlx::query("UPDATE batches SET acked_at = ?, acked_count = ?, digest_id = ? WHERE id = ?")
+            .bind(now)
+            .bind(acked_now)
+            .bind(digest_id)
+            .bind(batch_id)
+            .execute(&mut *tx)
+            .await?;
+        tx.commit().await?;
+
+        let still_pending = db::articles::count_open(&self.db).await?;
+        let already_acked = members - acked_now;
+        info!(%batch_id, acked_now, already_acked, still_pending, digest = digest_id.is_some(), "batch acknowledged");
+        Ok(AckOutcome {
+            status: AckStatus::Acknowledged,
+            batch_id: batch_id.to_string(),
+            acked_now,
+            already_acked,
+            acked_at: Some(ts_rfc3339(now)),
+            digest_archived: digest_id.is_some(),
+            still_pending,
+            message: if still_pending > 0 {
+                format!(
+                    "{acked_now} Artikel quittiert. {still_pending} Artikel sind noch offen \
+                     (neu eingetroffen oder nicht im Batch) und kommen beim nächsten Lauf."
+                )
+            } else {
+                format!("{acked_now} Artikel quittiert. Keine offenen Artikel mehr.")
+            },
+        })
+    }
+
+    /// Acknowledge all open articles older than `days` (by first_seen_at).
+    pub async fn auto_ack_expired(&self, days: i64) -> Result<u64> {
+        let now = db::now();
+        let n = sqlx::query(
+            "UPDATE articles SET status = 'acked', acked_at = ?1, ack_reason = 'auto_expired'
+             WHERE status = 'open' AND first_seen_at < ?2",
+        )
+        .bind(now)
+        .bind(now - days * 86_400)
+        .execute(&self.db)
+        .await?
+        .rows_affected();
+        if n > 0 {
+            warn!(count = n, days, "auto-acknowledged stale articles (no digest run picked them up)");
+        }
+        Ok(n)
+    }
+
+    /// Manually acknowledge everything that is open (UI action).
+    pub async fn ack_all_manual(&self) -> Result<u64> {
+        Ok(sqlx::query(
+            "UPDATE articles SET status = 'acked', acked_at = ?, ack_reason = 'manual' WHERE status = 'open'",
+        )
+        .bind(db::now())
+        .execute(&self.db)
+        .await?
+        .rows_affected())
+    }
+
+    pub async fn housekeeping(&self) -> Result<HousekeepingReport> {
+        let s = self.settings().await?;
+        let now = db::now();
+        let auto_acked = self.auto_ack_expired(s.auto_ack_days).await?;
+        let batches_pruned = sqlx::query(
+            "DELETE FROM batches WHERE (acked_at IS NULL AND created_at < ?1)
+                                     OR (acked_at IS NOT NULL AND acked_at < ?2)",
+        )
+        .bind(now - BATCH_TTL_DAYS * 86_400)
+        .bind(now - s.retention_days * 86_400)
+        .execute(&self.db)
+        .await?
+        .rows_affected();
+        let articles_pruned = sqlx::query(
+            "DELETE FROM articles WHERE status = 'acked' AND first_seen_at < ?",
+        )
+        .bind(now - s.retention_days * 86_400)
+        .execute(&self.db)
+        .await?
+        .rows_affected();
+        db::oauth::prune(&self.db).await?;
+        Ok(HousekeepingReport { auto_acked, batches_pruned, articles_pruned })
+    }
+
+    /// Hourly housekeeping loop.
+    pub async fn run_housekeeping(self, shutdown: tokio_util::sync::CancellationToken) {
+        loop {
+            match self.housekeeping().await {
+                Ok(r) if r.auto_acked + r.batches_pruned + r.articles_pruned > 0 => {
+                    info!(?r, "housekeeping done")
+                }
+                Ok(_) => {}
+                Err(e) => warn!(error = ?e, "housekeeping failed"),
+            }
+            tokio::select! {
+                _ = tokio::time::sleep(std::time::Duration::from_secs(3600)) => {}
+                _ = shutdown.cancelled() => break,
+            }
+        }
+    }
+
+    /// Status figures for the dashboard.
+    pub async fn status(&self) -> Result<Status> {
+        let open = db::articles::count_open(&self.db).await?;
+        let (last_ack, last_batch): (Option<i64>, Option<i64>) =
+            sqlx::query_as("SELECT max(acked_at), max(created_at) FROM batches")
+                .fetch_one(&self.db)
+                .await?;
+        let oldest_open: Option<i64> =
+            sqlx::query_scalar("SELECT min(first_seen_at) FROM articles WHERE status = 'open'")
+                .fetch_one(&self.db)
+                .await?;
+        let last_digest: Option<i64> = sqlx::query_scalar("SELECT max(created_at) FROM digests")
+            .fetch_one(&self.db)
+            .await?;
+        Ok(Status { open, last_ack, last_batch, oldest_open, last_digest })
+    }
+}
+
+#[derive(Debug, Clone, Serialize)]
+pub struct Status {
+    pub open: i64,
+    pub last_ack: Option<i64>,
+    pub last_batch: Option<i64>,
+    pub oldest_open: Option<i64>,
+    pub last_digest: Option<i64>,
+}
+
+async fn insert_digest(
+    tx: &mut sqlx::SqliteConnection,
+    batch_id: &str,
+    source: &str,
+    count: i64,
+    text: &str,
+    now: i64,
+) -> Result<i64> {
+    Ok(sqlx::query(
+        "INSERT INTO digests (created_at, batch_id, source, article_count, content) VALUES (?, ?, ?, ?, ?)",
+    )
+    .bind(now)
+    .bind(batch_id)
+    .bind(source)
+    .bind(count)
+    .bind(text)
+    .execute(&mut *tx)
+    .await?
+    .last_insert_rowid())
+}

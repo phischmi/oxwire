@@ -1,0 +1,36 @@
+<!doctype html>
+<html lang="de">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <meta name="color-scheme" content="light dark">
+  <title>{{ title }} · oxwire</title>
+  <link rel="icon" href="/static/favicon.svg" type="image/svg+xml">
+  <link rel="stylesheet" href="/static/app.css?v={{ crate::web::ASSET_VERSION }}">
+  <script src="/static/app.js?v={{ crate::web::ASSET_VERSION }}"></script>
+  <script src="/static/htmx.min.js?v={{ crate::web::ASSET_VERSION }}" defer></script>
+</head>
+<body hx-boost="false">
+  <header class="topbar">
+    <div class="topbar-inner">
+      <a class="brand" href="/"><span class="brand-dot"></span>oxwire</a>
+      {% if !nav.is_empty() %}
+      <nav class="main">
+        <a href="/" {% if nav == "dashboard" %}class="active"{% endif %}>Dashboard</a>
+        <a href="/feeds" {% if nav == "feeds" %}class="active"{% endif %}>Feeds</a>
+        <a href="/topics" {% if nav == "topics" %}class="active"{% endif %}>Themen</a>
+        <a href="/articles" {% if nav == "articles" %}class="active"{% endif %}>Artikel</a>
+        <a href="/digests" {% if nav == "digests" %}class="active"{% endif %}>Archiv</a>
+        <a href="/settings" {% if nav == "settings" %}class="active"{% endif %}>Einstellungen</a>
+      </nav>
+      {% else %}
+      <div style="flex:1"></div>
+      {% endif %}
+      <button id="theme-toggle" class="theme-toggle" type="button" title="Hell/Dunkel umschalten" aria-label="Hell/Dunkel umschalten">☾</button>
+    </div>
+  </header>
+  <main>
+    {% block content %}{% endblock %}
+  </main>
+</body>
+</html>

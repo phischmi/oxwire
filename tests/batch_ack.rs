@@ -1,0 +1,229 @@
+mod common;
+
+use oxwire::{
+    db,
+    digest::{AckStatus, DigestService, PendingArticle, provider},
+};
+
+fn service(t: &common::TestDb) -> DigestService {
+    DigestService::new(t.db.clone(), t.cfg.clone())
+}
+
+#[tokio::test]
+async fn empty_pending_returns_no_batch() {
+    let t = common::setup().await;
+    let b = service(&t).create_batch(None).await.unwrap();
+    assert!(b.batch_id.is_none());
+    assert_eq!(b.total_pending, 0);
+    let n: i64 = sqlx::query_scalar("SELECT count(*) FROM batches").fetch_one(&t.db).await.unwrap();
+    assert_eq!(n, 0, "no empty batch rows are created");
+}
+
+#[tokio::test]
+async fn get_pending_is_read_only_and_oldest_first() {
+    let t = common::setup().await;
+    let s = service(&t);
+    let feed = common::add_feed(&t.db, "https://a.example/feed").await;
+    let ids = common::add_articles(&t.db, feed, "a", 5).await;
+
+    let b1 = s.create_batch(Some(3)).await.unwrap();
+    let b2 = s.create_batch(Some(3)).await.unwrap();
+    assert_ne!(b1.batch_id, b2.batch_id);
+    assert_eq!(b1.total_pending, 5);
+    assert_eq!(b1.remaining_after_batch, 2);
+    let got: Vec<i64> = b1.articles.iter().map(|a| a.id).collect();
+    assert_eq!(got, ids[..3], "oldest first");
+    let got2: Vec<i64> = b2.articles.iter().map(|a| a.id).collect();
+    assert_eq!(got, got2, "repeated calls without ack return the same articles");
+    assert_eq!(db::articles::count_open(&t.db).await.unwrap(), 5, "nothing consumed");
+}
+
+#[tokio::test]
+async fn ack_only_touches_batch_articles_even_if_new_ones_arrived() {
+    let t = common::setup().await;
+    let s = service(&t);
+    let feed = common::add_feed(&t.db, "https://a.example/feed").await;
+    common::add_articles(&t.db, feed, "old", 4).await;
+
+    let b = s.create_batch(None).await.unwrap();
+    assert_eq!(b.batch_size, 4);
+    // New articles arrive while the assistant is writing the digest.
+    let new_ids = common::add_articles(&t.db, feed, "new", 3).await;
+
+    let r = s.ack_batch(b.batch_id.as_deref().unwrap(), Some("# Digest"), "mcp").await.unwrap();
+    assert_eq!(r.status, AckStatus::Acknowledged);
+    assert_eq!(r.acked_now, 4);
+    assert_eq!(r.already_acked, 0);
+    assert_eq!(r.still_pending, 3);
+    assert!(r.digest_archived);
+
+    let open: Vec<i64> =
+        sqlx::query_scalar("SELECT id FROM articles WHERE status = 'open' ORDER BY id")
+            .fetch_all(&t.db)
+            .await
+            .unwrap();
+    assert_eq!(open, new_ids, "articles that arrived during the batch stay open");
+
+    let next = s.create_batch(None).await.unwrap();
+    assert_eq!(next.articles.iter().map(|a| a.id).collect::<Vec<_>>(), new_ids);
+}
+
+#[tokio::test]
+async fn double_ack_is_idempotent() {
+    let t = common::setup().await;
+    let s = service(&t);
+    let feed = common::add_feed(&t.db, "https://a.example/feed").await;
+    common::add_articles(&t.db, feed, "x", 3).await;
+    let b = s.create_batch(None).await.unwrap();
+    let id = b.batch_id.unwrap();
+
+    let first = s.ack_batch(&id, None, "mcp").await.unwrap();
+    assert_eq!(first.status, AckStatus::Acknowledged);
+    assert!(!first.digest_archived);
+
+    // New articles must not be swallowed by a repeated ack.
+    common::add_articles(&t.db, feed, "y", 2).await;
+    let second = s.ack_batch(&id, Some("Nachgereichter Digest"), "mcp").await.unwrap();
+    assert_eq!(second.status, AckStatus::AlreadyAcknowledged);
+    assert_eq!(second.acked_now, 0);
+    assert_eq!(second.still_pending, 2);
+    assert!(second.digest_archived, "digest sent with a repeated ack is archived once");
+    assert_eq!(second.acked_at, first.acked_at);
+
+    let third = s.ack_batch(&id, Some("Noch einer"), "mcp").await.unwrap();
+    assert_eq!(third.status, AckStatus::AlreadyAcknowledged);
+    let digests: i64 = sqlx::query_scalar("SELECT count(*) FROM digests").fetch_one(&t.db).await.unwrap();
+    assert_eq!(digests, 1);
+}
+
+#[tokio::test]
+async fn unknown_batch_is_a_clear_answer_not_an_error() {
+    let t = common::setup().await;
+    let s = service(&t);
+    let feed = common::add_feed(&t.db, "https://a.example/feed").await;
+    common::add_articles(&t.db, feed, "x", 2).await;
+    let r = s.ack_batch("b_doesnotexist", Some("text"), "mcp").await.unwrap();
+    assert_eq!(r.status, AckStatus::UnknownBatch);
+    assert_eq!(r.acked_now, 0);
+    assert_eq!(r.still_pending, 2);
+    assert!(!r.digest_archived);
+}
+
+#[tokio::test]
+async fn overlapping_batches() {
+    let t = common::setup().await;
+    let s = service(&t);
+    let feed = common::add_feed(&t.db, "https://a.example/feed").await;
+    common::add_articles(&t.db, feed, "x", 4).await;
+    let a = s.create_batch(Some(2)).await.unwrap();
+    let b = s.create_batch(Some(4)).await.unwrap();
+
+    let ra = s.ack_batch(a.batch_id.as_deref().unwrap(), None, "mcp").await.unwrap();
+    assert_eq!(ra.acked_now, 2);
+    let rb = s.ack_batch(b.batch_id.as_deref().unwrap(), None, "mcp").await.unwrap();
+    assert_eq!(rb.status, AckStatus::Acknowledged);
+    assert_eq!(rb.acked_now, 2);
+    assert_eq!(rb.already_acked, 2);
+    assert_eq!(rb.still_pending, 0);
+}
+
+#[tokio::test]
+async fn auto_ack_only_stale_articles() {
+    let t = common::setup().await;
+    let s = service(&t);
+    let feed = common::add_feed(&t.db, "https://a.example/feed").await;
+    let stale = common::add_articles(&t.db, feed, "stale", 2).await;
+    common::add_articles(&t.db, feed, "fresh", 3).await;
+    for id in &stale {
+        sqlx::query("UPDATE articles SET first_seen_at = ? WHERE id = ?")
+            .bind(db::now() - 4 * 86_400)
+            .bind(id)
+            .execute(&t.db)
+            .await
+            .unwrap();
+    }
+    // A batch that still contains a stale article can be acked afterwards.
+    let b = s.create_batch(None).await.unwrap();
+
+    let n = s.auto_ack_expired(3).await.unwrap();
+    assert_eq!(n, 2);
+    assert_eq!(db::articles::count_open(&t.db).await.unwrap(), 3);
+    let reasons: Vec<String> = sqlx::query_scalar(
+        "SELECT ack_reason FROM articles WHERE status = 'acked' ORDER BY id",
+    )
+    .fetch_all(&t.db)
+    .await
+    .unwrap();
+    assert_eq!(reasons, ["auto_expired", "auto_expired"]);
+
+    let r = s.ack_batch(b.batch_id.as_deref().unwrap(), None, "mcp").await.unwrap();
+    assert_eq!(r.acked_now, 3);
+    assert_eq!(r.already_acked, 2);
+}
+
+#[tokio::test]
+async fn housekeeping_prunes_stale_unacked_batches() {
+    let t = common::setup().await;
+    let s = service(&t);
+    let feed = common::add_feed(&t.db, "https://a.example/feed").await;
+    common::add_articles(&t.db, feed, "x", 1).await;
+    let b = s.create_batch(None).await.unwrap();
+    let id = b.batch_id.unwrap();
+    sqlx::query("UPDATE batches SET created_at = ? WHERE id = ?")
+        .bind(db::now() - 8 * 86_400)
+        .bind(&id)
+        .execute(&t.db)
+        .await
+        .unwrap();
+    let r = s.housekeeping().await.unwrap();
+    assert_eq!(r.batches_pruned, 1);
+    assert_eq!(s.ack_batch(&id, None, "mcp").await.unwrap().status, AckStatus::UnknownBatch);
+    assert_eq!(db::articles::count_open(&t.db).await.unwrap(), 1);
+}
+
+#[tokio::test]
+async fn teaser_is_truncated_and_status_reflects_ack() {
+    let t = common::setup().await;
+    let s = service(&t);
+    db::settings::set(&t.db, "teaser_chars", 100).await.unwrap();
+    let feed = common::add_feed(&t.db, "https://a.example/feed").await;
+    common::add_articles(&t.db, feed, "x", 1).await;
+    sqlx::query("UPDATE articles SET summary = ?").bind("wort ".repeat(100)).execute(&t.db).await.unwrap();
+    let b = s.create_batch(None).await.unwrap();
+    assert!(b.articles[0].summary.chars().count() <= 100);
+    assert!(s.status().await.unwrap().last_ack.is_none());
+    s.ack_batch(b.batch_id.as_deref().unwrap(), None, "mcp").await.unwrap();
+    let st = s.status().await.unwrap();
+    assert!(st.last_ack.is_some());
+    assert_eq!(st.open, 0);
+}
+
+struct FakeProvider;
+
+impl provider::DigestProvider for FakeProvider {
+    fn name(&self) -> &str {
+        "internal:fake"
+    }
+    async fn generate(
+        &self,
+        _topics: &[db::topics::Topic],
+        articles: &[PendingArticle],
+    ) -> anyhow::Result<String> {
+        Ok(format!("{} Artikel", articles.len()))
+    }
+}
+
+#[tokio::test]
+async fn internal_provider_uses_same_batch_logic() {
+    let t = common::setup().await;
+    let s = service(&t);
+    let feed = common::add_feed(&t.db, "https://a.example/feed").await;
+    common::add_articles(&t.db, feed, "x", 2).await;
+    let out = provider::run_provider(&s, &FakeProvider).await.unwrap().unwrap();
+    assert_eq!(out.acked_now, 2);
+    let (src, content): (String, String) =
+        sqlx::query_as("SELECT source, content FROM digests").fetch_one(&t.db).await.unwrap();
+    assert_eq!(src, "internal:fake");
+    assert_eq!(content, "2 Artikel");
+    assert!(provider::run_provider(&s, &FakeProvider).await.unwrap().is_none());
+}

@@ -1,0 +1,142 @@
+//! HTTP routing: UI, OAuth, MCP, health, static assets.
+
+pub mod pages;
+
+use axum::{
+    Router,
+    extract::{Request, State},
+    http::{HeaderValue, Method, StatusCode, header},
+    middleware::{self, Next},
+    response::{IntoResponse, Response},
+    routing::{get, post},
+};
+use tokio_util::sync::CancellationToken;
+use tower_http::{
+    limit::RequestBodyLimitLayer, set_header::SetResponseHeaderLayer, trace::TraceLayer,
+};
+
+use crate::{app::AppState, auth, mcp};
+
+/// Cache-busting token for static assets.
+pub const ASSET_VERSION: &str = env!("CARGO_PKG_VERSION");
+
+pub fn router(state: AppState, shutdown: CancellationToken) -> Router {
+    let mcp_service = mcp::service(state.digest.clone(), &state.cfg, shutdown);
+
+    // Machine-facing endpoints: called by Claude's backend (no basic auth at the proxy).
+    let mcp_routes = Router::new()
+        .nest_service("/mcp", mcp_service)
+        .layer(middleware::from_fn_with_state(state.clone(), auth::require_bearer));
+    let oauth_public = Router::new()
+        .route("/.well-known/oauth-protected-resource", get(auth::oauth::protected_resource))
+        .route("/.well-known/oauth-protected-resource/mcp", get(auth::oauth::protected_resource))
+        .route("/.well-known/oauth-authorization-server", get(auth::oauth::authorization_server))
+        .route("/oauth/register", post(auth::oauth::register))
+        .route("/oauth/token", post(auth::oauth::token))
+        .layer(RequestBodyLimitLayer::new(64 * 1024));
+
+    // Human-facing endpoints: protected by basic auth at the proxy.
+    let ui = pages::routes()
+        .route("/oauth/authorize", get(auth::oauth::authorize_get).post(auth::oauth::authorize_post))
+        .layer(middleware::from_fn(csrf_guard))
+        .layer(SetResponseHeaderLayer::overriding(
+            header::X_FRAME_OPTIONS,
+            HeaderValue::from_static("DENY"),
+        ))
+        .layer(SetResponseHeaderLayer::overriding(
+            header::CONTENT_SECURITY_POLICY,
+            HeaderValue::from_static(
+                "default-src 'self'; img-src 'self' data:; style-src 'self'; script-src 'self'; \
+                 frame-ancestors 'none'; form-action 'self' https:; base-uri 'none'",
+            ),
+        ))
+        .layer(SetResponseHeaderLayer::overriding(
+            header::REFERRER_POLICY,
+            HeaderValue::from_static("same-origin"),
+        ));
+
+    Router::new()
+        .merge(mcp_routes)
+        .merge(oauth_public)
+        .merge(ui)
+        .route("/healthz", get(healthz))
+        .route("/feed/{token}/digests.atom", get(pages::digest_atom))
+        .route("/static/{file}", get(static_file))
+        .layer(SetResponseHeaderLayer::if_not_present(
+            header::X_CONTENT_TYPE_OPTIONS,
+            HeaderValue::from_static("nosniff"),
+        ))
+        .layer(TraceLayer::new_for_http())
+        .with_state(state)
+}
+
+/// Reject cross-site state-changing requests to the UI. Browsers send cached
+/// basic-auth credentials with cross-site form posts, so this matters.
+async fn csrf_guard(req: Request, next: Next) -> Response {
+    let unsafe_method = !matches!(*req.method(), Method::GET | Method::HEAD | Method::OPTIONS);
+    if unsafe_method {
+        let h = req.headers();
+        let sec_fetch = h.get("sec-fetch-site").and_then(|v| v.to_str().ok());
+        let cross = match sec_fetch {
+            Some(v) => !matches!(v, "same-origin" | "none"),
+            None => {
+                // Fallback: compare Origin with Host.
+                match (
+                    h.get(header::ORIGIN).and_then(|v| v.to_str().ok()),
+                    h.get(header::HOST).and_then(|v| v.to_str().ok()),
+                ) {
+                    (Some(origin), Some(host)) => {
+                        url::Url::parse(origin).ok().and_then(|u| {
+                            u.host_str().map(|oh| match u.port() {
+                                Some(p) => format!("{oh}:{p}"),
+                                None => oh.to_string(),
+                            })
+                        }).as_deref() != Some(host)
+                    }
+                    _ => false,
+                }
+            }
+        };
+        if cross {
+            tracing::warn!(path = %req.uri().path(), "blocked cross-site request");
+            return (StatusCode::FORBIDDEN, "cross-site request blocked").into_response();
+        }
+    }
+    next.run(req).await
+}
+
+async fn healthz(State(s): State<AppState>) -> Response {
+    match sqlx::query_scalar::<_, i64>("SELECT 1").fetch_one(&s.db).await {
+        Ok(_) => axum::Json(serde_json::json!({
+            "status": "ok",
+            "version": env!("CARGO_PKG_VERSION"),
+        }))
+        .into_response(),
+        Err(e) => {
+            tracing::error!(error = ?e, "health check failed");
+            (
+                StatusCode::SERVICE_UNAVAILABLE,
+                axum::Json(serde_json::json!({ "status": "error" })),
+            )
+                .into_response()
+        }
+    }
+}
+
+async fn static_file(axum::extract::Path(file): axum::extract::Path<String>) -> Response {
+    let (body, ctype): (&'static [u8], &str) = match file.as_str() {
+        "app.css" => (include_bytes!("../../static/app.css"), "text/css; charset=utf-8"),
+        "app.js" => (include_bytes!("../../static/app.js"), "text/javascript; charset=utf-8"),
+        "htmx.min.js" => (include_bytes!("../../static/htmx.min.js"), "text/javascript; charset=utf-8"),
+        "favicon.svg" => (include_bytes!("../../static/favicon.svg"), "image/svg+xml"),
+        _ => return StatusCode::NOT_FOUND.into_response(),
+    };
+    (
+        [
+            (header::CONTENT_TYPE, ctype),
+            (header::CACHE_CONTROL, "public, max-age=604800, immutable"),
+        ],
+        body,
+    )
+        .into_response()
+}
