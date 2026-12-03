@@ -66,23 +66,35 @@ Nicht quittierte Batches verfallen nach 7 Tagen. Quittierte Artikel werden nach 
 
 ## Installation auf dem NAS
 
-### 1. Image bauen (auf dem Mac)
+### 1. Image
 
-Das Dockerfile kompiliert nativ auf dem Build-Rechner und cross-compiliert mit `cargo-zigbuild` auf
-`x86_64-unknown-linux-musl`. Es gibt also keine langsame QEMU-Emulation, auch nicht auf Apple Silicon.
+GitHub baut das Image automatisch (`.github/workflows/ci.yml`) und legt es in der GitHub Container
+Registry ab, aber nur, wenn vorher alle Tests grün sind:
+
+| Auslöser | Tags in `ghcr.io/phischmi/oxwire` |
+|---|---|
+| Release-Tag `vX.Y.Z` (muss zur Version in `Cargo.toml` passen) | `X.Y.Z`, `X.Y`, `latest` |
+| Push auf `main` | `main`, `sha-<commit>` |
+| Pull Request | nur Testbuild, nichts wird gepusht |
+
+`docker-compose.yml` nutzt `:latest`, das NAS bekommt also nur Releases. Ein Release legst du an, indem du
+die Version in `Cargo.toml` erhöhst, auf `main` mergst und auf GitHub ein Release mit dem Tag `vX.Y.Z`
+erstellst (oder `git tag v0.2.0 && git push origin v0.2.0`). Zum Zurückrollen in der Compose-Datei eine
+feste Version eintragen, z. B. `:0.1.0`.
+
+Beim ersten Push ist das Paket auf GitHub eventuell privat. Dann einmal unter *Profil → Packages → oxwire →
+Package settings* auf **Public** stellen, oder auf dem NAS `docker login ghcr.io` mit einem Token mit
+`read:packages` ausführen.
+
+**Selbst bauen** geht weiterhin, z. B. auf dem Mac: Das Dockerfile kompiliert nativ auf dem Build-Rechner
+und cross-compiliert mit `cargo-zigbuild` auf `x86_64-unknown-linux-musl`, ohne QEMU-Emulation.
 
 ```bash
 docker buildx build --platform linux/amd64 -t oxwire:latest --load .
-```
-
-Image auf das NAS übertragen (ohne Registry):
-
-```bash
 docker save oxwire:latest | gzip | ssh nas 'gunzip | docker load'
 ```
 
-Alternativ das Repo auf dem NAS auschecken und dort `docker compose build` ausführen. Der N100 schafft
-das auch, braucht aber einige Minuten.
+Dafür in `docker-compose.yml` `image: oxwire:latest` eintragen (siehe Kommentar dort).
 
 ### 2. Starten
 
@@ -107,9 +119,7 @@ UID 65532. Entweder gehört das Verzeichnis dieser UID, oder du setzt `user:` au
 ### Update
 
 ```bash
-docker buildx build --platform linux/amd64 -t oxwire:latest --load .
-docker save oxwire:latest | gzip | ssh nas 'gunzip | docker load'
-ssh nas 'cd /pfad/zu/oxwire && docker compose up -d'
+docker compose pull && docker compose up -d
 ```
 
 Migrationen laufen beim Start automatisch.
@@ -308,6 +318,9 @@ sind ausdrücklich unerwünscht. oxwire bringt deshalb einen minimalen **OAuth-2
 ---
 
 ## Entwicklung
+
+CI (GitHub Actions) prüft jeden Push und Pull Request mit `cargo fmt --check`, `cargo clippy -D warnings`
+und `cargo test`. Dependabot schlägt wöchentlich gesammelte Updates für Crates und Actions vor.
 
 ```bash
 cargo test                      # alle Tests

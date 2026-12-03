@@ -8,11 +8,14 @@
 
 services:
   oxwire:
-    image: oxwire:latest
-    build:
-      context: .
-      platforms:
-        - linux/amd64
+    # Fertiges Image aus der GitHub Container Registry (gebaut von .github/workflows/ci.yml).
+    # :latest = neuestes Release (Git-Tag vX.Y.Z); fest pinnen z. B. mit :0.1.0, Stand von main: :main
+    image: ghcr.io/phischmi/oxwire:latest
+    # Stattdessen selbst bauen: image-Zeile oben ersetzen durch
+    #   image: oxwire:latest
+    #   build:
+    #     context: .
+    #     platforms: [linux/amd64]
     container_name: oxwire
     restart: unless-stopped
     env_file: .env
