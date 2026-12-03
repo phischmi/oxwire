@@ -68,6 +68,15 @@ services:
       - traefik.http.routers.oxwire-reader.service=oxwire
       - traefik.http.routers.oxwire-reader.priority=100
 
+      # 5) Statische Dateien (CSS, JS, Icons, Web-App-Manifest) ohne Basic-Auth: Homescreen-Icons
+      #    und Manifest werden von Browsern/iOS oft ohne Zugangsdaten geladen. Nichts davon ist geheim.
+      - traefik.http.routers.oxwire-static.rule=Host(`${OXWIRE_HOST}`) && PathPrefix(`/static/`)
+      - traefik.http.routers.oxwire-static.entrypoints=websecure
+      - traefik.http.routers.oxwire-static.tls=true
+      - traefik.http.routers.oxwire-static.middlewares=crowdsec@file
+      - traefik.http.routers.oxwire-static.service=oxwire
+      - traefik.http.routers.oxwire-static.priority=100
+
 volumes:
   oxwire-data:
 

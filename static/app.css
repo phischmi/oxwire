@@ -105,13 +105,10 @@ a:hover { text-decoration: underline; }
   color: var(--text);
   display: flex;
   align-items: center;
-  gap: .45rem;
+  gap: .4rem;
 }
 .brand:hover { text-decoration: none; }
-.brand-dot {
-  width: .7rem; height: .7rem; border-radius: 50%;
-  background: linear-gradient(135deg, var(--accent), #9c36b5);
-}
+.brand-logo { width: 1.5rem; height: 1.5rem; display: block; }
 
 nav.main {
   display: flex;

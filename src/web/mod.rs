@@ -183,6 +183,21 @@ async fn static_file(axum::extract::Path(file): axum::extract::Path<String>) -> 
             "text/javascript; charset=utf-8",
         ),
         "favicon.svg" => (include_bytes!("../../static/favicon.svg"), "image/svg+xml"),
+        "logo.svg" => (include_bytes!("../../static/logo.svg"), "image/svg+xml"),
+        "manifest.webmanifest" => (
+            include_bytes!("../../static/manifest.webmanifest"),
+            "application/manifest+json",
+        ),
+        "apple-touch-icon.png" => (
+            include_bytes!("../../static/apple-touch-icon.png"),
+            "image/png",
+        ),
+        "icon-192.png" => (include_bytes!("../../static/icon-192.png"), "image/png"),
+        "icon-512.png" => (include_bytes!("../../static/icon-512.png"), "image/png"),
+        "icon-maskable-512.png" => (
+            include_bytes!("../../static/icon-maskable-512.png"),
+            "image/png",
+        ),
         _ => return StatusCode::NOT_FOUND.into_response(),
     };
     (

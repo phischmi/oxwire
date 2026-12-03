@@ -7,7 +7,11 @@
   <meta name="referrer" content="same-origin">
   <meta name="htmx-config" content='{"includeIndicatorStyles":false,"allowEval":false}'>
   <title>{{ title }} · oxwire</title>
+  <meta name="theme-color" media="(prefers-color-scheme: light)" content="#ffffff">
+  <meta name="theme-color" media="(prefers-color-scheme: dark)" content="#171a21">
   <link rel="icon" href="/static/favicon.svg" type="image/svg+xml">
+  <link rel="apple-touch-icon" href="/static/apple-touch-icon.png">
+  <link rel="manifest" href="/static/manifest.webmanifest">
   <link rel="stylesheet" href="/static/app.css?v={{ crate::web::ASSET_VERSION }}">
   <script src="/static/app.js?v={{ crate::web::ASSET_VERSION }}"></script>
   <script src="/static/htmx.min.js?v={{ crate::web::ASSET_VERSION }}" defer></script>
@@ -15,7 +19,7 @@
 <body hx-boost="false">
   <header class="topbar">
     <div class="topbar-inner">
-      <a class="brand" href="/"><span class="brand-dot"></span>oxwire</a>
+      <a class="brand" href="/"><img class="brand-logo" src="/static/logo.svg" width="24" height="24" alt="">oxwire</a>
       {% if !nav.is_empty() %}
       <nav class="main">
         <a href="/" {% if nav == "dashboard" %}class="active"{% endif %}>{{ t.nav_dashboard }}</a>

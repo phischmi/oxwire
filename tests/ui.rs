@@ -58,6 +58,9 @@ async fn all_pages_render() {
         "/healthz",
         "/static/app.css",
         "/static/htmx.min.js",
+        "/static/logo.svg",
+        "/static/manifest.webmanifest",
+        "/static/apple-touch-icon.png",
     ] {
         let resp = app
             .clone()
