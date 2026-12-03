@@ -17,7 +17,8 @@ feed-rs = "3.1"
 html-escape = "0.2"
 quick-xml = "0.42"
 rand = "0.10"
-reqwest = { version = "0.13", default-features = false, features = ["rustls", "gzip", "brotli", "deflate", "http2", "charset", "json", "form", "query"] }
+reqwest = { version = "0.13", default-features = false, features = ["rustls-no-provider", "gzip", "brotli", "deflate", "http2", "charset", "json", "form", "query"] }
+rustls = { version = "0.23", default-features = false, features = ["ring", "std", "tls12", "logging"] }
 rmcp = { version = "3.12", features = ["server", "macros", "transport-streamable-http-server"] }
 schemars = "1"
 serde = { version = "1", features = ["derive"] }
@@ -37,6 +38,9 @@ url = "2"
 tempfile = "3"
 
 [profile.release]
+# Optimise for size: ~20 % smaller binary, ~15 % slower feed parsing
+# (irrelevant at a few dozen feeds every 30 minutes).
+opt-level = "s"
 lto = "thin"
 codegen-units = 1
 strip = true

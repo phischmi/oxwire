@@ -9,7 +9,7 @@ quittiert den Batch anschließend bei oxwire.
 
 - Ein Binary / ein Container: Web-UI, Feed-Poller und MCP-Server teilen sich eine SQLite-DB
 - Rust (tokio, axum, sqlx, feed-rs, rmcp), UI serverseitig mit askama + htmx, kein JS-Build
-- Statisches Binary in einem ~33 MB Distroless-Image, läuft als Nicht-Root
+- Statisches Binary (TLS über rustls/ring) in einem `scratch`-Image: ~13 MB entpackt, ~5 MB Download, läuft als Nicht-Root
 
 ---
 

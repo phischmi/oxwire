@@ -26,6 +26,7 @@ fn init_logging(json: bool) {
 
 #[tokio::main]
 async fn main() -> Result<()> {
+    oxwire::util::init_crypto();
     match std::env::args().nth(1).as_deref() {
         None | Some("serve") => serve().await,
         Some("healthcheck") => healthcheck().await,

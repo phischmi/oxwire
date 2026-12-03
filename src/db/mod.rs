@@ -30,7 +30,10 @@ pub async fn connect(database_url: &str) -> Result<Db> {
         .journal_mode(SqliteJournalMode::Wal)
         .synchronous(SqliteSynchronous::Normal)
         .foreign_keys(true)
-        .busy_timeout(Duration::from_secs(10));
+        .busy_timeout(Duration::from_secs(10))
+        // Temp tables/sorts in memory: the DB is small and the runtime image
+        // has no general-purpose temp directory.
+        .pragma("temp_store", "memory");
     let pool = SqlitePoolOptions::new()
         .max_connections(8)
         .connect_with(opts)

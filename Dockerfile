@@ -35,20 +35,31 @@ COPY src ./src
 RUN --mount=type=cache,target=/usr/local/cargo/registry,sharing=locked \
     --mount=type=cache,target=/src/target,sharing=locked \
     cargo zigbuild --release --locked --target "$(cat /rust-target)" \
- && cp "target/$(cat /rust-target)/release/oxwire" /oxwire \
- && mkdir -p /data-empty
+ && cp "target/$(cat /rust-target)/release/oxwire" /oxwire
+
+# Minimal root filesystem for the scratch image: CA certificates, a nonroot
+# user entry, a writable /tmp and the data directory.
+RUN mkdir -p /rootfs/etc/ssl/certs /rootfs/tmp /rootfs/data \
+ && cp /etc/ssl/certs/ca-certificates.crt /rootfs/etc/ssl/certs/ \
+ && echo 'nonroot:x:65532:65532:nonroot:/data:/sbin/nologin' > /rootfs/etc/passwd \
+ && echo 'nonroot:x:65532:' > /rootfs/etc/group \
+ && chmod 1777 /rootfs/tmp \
+ && chown 65532:65532 /rootfs/data
 
 # ---------------------------------------------------------------------------
 
-FROM gcr.io/distroless/static-debian13:nonroot
+# The binary is fully static and embeds its time zone database, so the
+# runtime image needs nothing but CA certificates.
+FROM scratch
 LABEL org.opencontainers.image.title="oxwire" \
       org.opencontainers.image.description="Self-hosted RSS aggregator with an MCP interface for AI digests"
 
+COPY --from=builder /rootfs/ /
 COPY --from=builder /oxwire /oxwire
-COPY --from=builder --chown=65532:65532 /data-empty /data
 
 ENV OXWIRE_BIND=0.0.0.0:8080 \
     OXWIRE_DATA_DIR=/data \
+    SSL_CERT_FILE=/etc/ssl/certs/ca-certificates.crt \
     RUST_LOG=info
 
 USER 65532:65532

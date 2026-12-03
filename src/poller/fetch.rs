@@ -19,6 +19,7 @@ pub enum FetchOutcome {
 }
 
 pub fn build_client(user_agent: &str, timeout: std::time::Duration) -> Result<reqwest::Client> {
+    crate::util::init_crypto();
     Ok(reqwest::Client::builder()
         .user_agent(user_agent)
         .timeout(timeout)

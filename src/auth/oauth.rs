@@ -46,6 +46,7 @@ pub struct OAuthState {
 
 impl OAuthState {
     pub fn new(user_agent: &str) -> anyhow::Result<Self> {
+        crate::util::init_crypto();
         Ok(Self {
             pending: Mutex::new(HashMap::new()),
             http: reqwest::Client::builder()

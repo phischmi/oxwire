@@ -1,5 +1,15 @@
 //! Small shared helpers.
 
+/// Install `ring` as the process-wide rustls crypto provider (idempotent).
+/// Must run before any reqwest client is built.
+pub fn init_crypto() {
+    static ONCE: std::sync::Once = std::sync::Once::new();
+    ONCE.call_once(|| {
+        // Err only means another provider was installed first, which is fine.
+        let _ = rustls::crypto::ring::default_provider().install_default();
+    });
+}
+
 use base64::{Engine, engine::general_purpose::URL_SAFE_NO_PAD};
 use sha2::{Digest, Sha256};
 
