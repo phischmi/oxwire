@@ -125,8 +125,11 @@ Formulare oder Event-Handler; Links öffnen ohne Referrer in einem neuen Tab).
 **Gelesen-Status und Digest:** Standardmäßig bekommt die KI nur Artikel, die du noch *nicht* gelesen hast.
 Markierst du einen Artikel wieder als ungelesen, kommt er zurück, solange er noch nicht quittiert ist.
 Abschalten lässt sich das unter *Einstellungen → Abruf & Digest* (oder `OXWIRE_DIGEST_SKIP_READ=false`).
-Gelesen und quittiert sind getrennte Dinge: Ein Digest markiert nichts als gelesen. Gemerkte Artikel
-werden von der Aufbewahrungsfrist nicht gelöscht.
+Umgekehrt markiert oxwire standardmäßig alles als gelesen, was ein quittierter Digest abgedeckt hat. In
+Reader-Apps bleibt dann nur übrig, was noch nicht im Digest war. Auch das ist abschaltbar
+(*Einstellungen → Abruf & Digest* oder `OXWIRE_DIGEST_MARKS_READ=false`); auto-quittierte und manuell
+quittierte Artikel bleiben in jedem Fall ungelesen. Gemerkte Artikel werden von der Aufbewahrungsfrist
+nicht gelöscht.
 
 **Reader-Apps:** oxwire spricht die Google-Reader-API im Dialekt von FreshRSS/Miniflux. Apps wie
 **Capy Reader**, Reeder, NetNewsWire, FeedMe oder ReadYou nutzen oxwire dann als Sync-Server: Feeds,
@@ -171,6 +174,7 @@ Was du in der UI unter *Einstellungen* änderst, wird in der DB gespeichert und 
 | ✎ `OXWIRE_RETENTION_DAYS` | `90` | Quittierte Artikel danach löschen (gemerkte bleiben) |
 | ✎ `OXWIRE_STALE_ACK_HOURS` | `10` | Ab wann das Dashboard vor fehlender Quittierung warnt |
 | ✎ `OXWIRE_DIGEST_SKIP_READ` | `true` | Gelesene Artikel (UI oder Reader-App) nicht an die KI geben |
+| ✎ `OXWIRE_DIGEST_MARKS_READ` | `true` | Artikel eines quittierten Digests als gelesen markieren |
 | `OXWIRE_FEED_TIMEOUT_SECS` | `20` | HTTP-Timeout pro Feed |
 | `OXWIRE_FETCH_CONCURRENCY` | `4` | Parallele Feed-Abrufe |
 | `OXWIRE_MCP_TOKEN` | – | Optionales statisches Bearer-Token für `/mcp` (≥ 32 Zeichen) |

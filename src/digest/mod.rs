@@ -318,6 +318,21 @@ impl DigestService {
         .await?
         .rows_affected() as i64;
 
+        // Optionally treat what the digest covered as read (e.g. in reader apps).
+        let marked_read = if self.settings().await?.read_on_ack() {
+            sqlx::query(
+                "UPDATE articles SET read_at = ?1
+                 WHERE acked_batch_id = ?2 AND acked_at = ?1 AND read_at IS NULL",
+            )
+            .bind(now)
+            .bind(batch_id)
+            .execute(&mut *tx)
+            .await?
+            .rows_affected()
+        } else {
+            0
+        };
+
         let digest_id = match digest_text {
             Some(text) => Some(insert_digest(&mut tx, batch_id, source, members, text, now).await?),
             None => None,
@@ -333,7 +348,7 @@ impl DigestService {
 
         let still_pending = self.count_pending().await?;
         let already_acked = members - acked_now;
-        info!(%batch_id, acked_now, already_acked, still_pending, digest = digest_id.is_some(), "batch acknowledged");
+        info!(%batch_id, acked_now, already_acked, still_pending, marked_read, digest = digest_id.is_some(), "batch acknowledged");
         Ok(AckOutcome {
             status: AckStatus::Acknowledged,
             batch_id: batch_id.to_string(),

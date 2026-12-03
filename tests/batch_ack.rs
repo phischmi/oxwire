@@ -343,3 +343,45 @@ async fn retention_keeps_starred_articles() {
         .unwrap();
     assert_eq!(left, ids[..1]);
 }
+
+#[tokio::test]
+async fn ack_marks_batch_read_unless_disabled() {
+    let t = common::setup().await;
+    let s = service(&t);
+    let feed = common::add_feed(&t.db, "https://a.example/feed").await;
+    common::add_articles(&t.db, feed, "x", 3).await;
+
+    // Default: articles of the acknowledged batch become read.
+    let b = s.create_batch(Some(2)).await.unwrap();
+    s.ack_batch(b.batch_id.as_deref().unwrap(), None, "mcp")
+        .await
+        .unwrap();
+    assert_eq!(db::articles::count_unread(&t.db).await.unwrap(), 1);
+    // Repeating the ack changes nothing.
+    s.ack_batch(b.batch_id.as_deref().unwrap(), None, "mcp")
+        .await
+        .unwrap();
+    assert_eq!(db::articles::count_unread(&t.db).await.unwrap(), 1);
+
+    // Switched off: the rest stays unread after its digest.
+    db::settings::set(&t.db, "read_on_ack", 0).await.unwrap();
+    let b = s.create_batch(None).await.unwrap();
+    let out = s
+        .ack_batch(b.batch_id.as_deref().unwrap(), None, "mcp")
+        .await
+        .unwrap();
+    assert_eq!(out.acked_now, 1);
+    assert_eq!(db::articles::count_unread(&t.db).await.unwrap(), 1);
+
+    // Auto-ack never marks read.
+    common::add_articles(&t.db, feed, "old", 1).await;
+    db::settings::set(&t.db, "read_on_ack", 1).await.unwrap();
+    // Five days old: past auto-ack (3 days), within retention (90 days).
+    sqlx::query("UPDATE articles SET first_seen_at = ? WHERE status = 'open'")
+        .bind(db::now() - 5 * 86_400)
+        .execute(&t.db)
+        .await
+        .unwrap();
+    s.housekeeping().await.unwrap();
+    assert_eq!(db::articles::count_unread(&t.db).await.unwrap(), 2);
+}

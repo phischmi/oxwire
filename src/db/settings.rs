@@ -16,6 +16,8 @@ pub struct Settings {
     pub stale_ack_hours: i64,
     /// 1 = read articles are left out of digests.
     pub skip_read: i64,
+    /// 1 = articles of an acknowledged batch are marked read.
+    pub read_on_ack: i64,
 }
 
 /// (key, min, max)
@@ -27,6 +29,7 @@ pub const BOUNDS: &[(&str, i64, i64)] = &[
     ("retention_days", 7, 3650),
     ("stale_ack_hours", 1, 168),
     ("skip_read", 0, 1),
+    ("read_on_ack", 0, 1),
 ];
 
 pub fn clamp(key: &str, v: i64) -> i64 {
@@ -56,6 +59,7 @@ pub async fn load(db: &Db, d: &SettingDefaults) -> Result<Settings> {
         retention_days: get("retention_days", d.retention_days),
         stale_ack_hours: get("stale_ack_hours", d.stale_ack_hours),
         skip_read: get("skip_read", d.skip_read),
+        read_on_ack: get("read_on_ack", d.read_on_ack),
     })
 }
 
@@ -109,5 +113,9 @@ pub async fn get_meta(db: &Db, key: &str) -> Result<Option<String>> {
 impl Settings {
     pub fn skip_read(&self) -> bool {
         self.skip_read != 0
+    }
+
+    pub fn read_on_ack(&self) -> bool {
+        self.read_on_ack != 0
     }
 }

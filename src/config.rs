@@ -17,6 +17,8 @@ pub struct SettingDefaults {
     pub stale_ack_hours: i64,
     /// 1 = articles read in the UI or a reader app are left out of digests.
     pub skip_read: i64,
+    /// 1 = articles covered by an acknowledged digest are marked read.
+    pub read_on_ack: i64,
 }
 
 #[derive(Debug, Clone)]
@@ -96,6 +98,7 @@ impl Config {
             retention_days: parse_var("OXWIRE_RETENTION_DAYS", 90)?,
             stale_ack_hours: parse_var("OXWIRE_STALE_ACK_HOURS", 10)?,
             skip_read: i64::from(parse_var("OXWIRE_DIGEST_SKIP_READ", true)?),
+            read_on_ack: i64::from(parse_var("OXWIRE_DIGEST_MARKS_READ", true)?),
         };
 
         let mcp_static_token = var("OXWIRE_MCP_TOKEN");
@@ -168,6 +171,7 @@ impl Config {
                 retention_days: 90,
                 stale_ack_hours: 10,
                 skip_read: 1,
+                read_on_ack: 1,
             },
             feed_timeout: Duration::from_secs(5),
             fetch_concurrency: 2,

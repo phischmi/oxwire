@@ -11,6 +11,11 @@
       <label class="check"><input type="checkbox" name="skip_read" value="1" {% if skip_read %}checked{% endif %}> {{ t.skip_read_label }}</label>
       <div class="hint">{{ t.skip_read_hint }}</div>
     </div>
+    <div class="form-row">
+      <input type="hidden" name="read_on_ack" value="0">
+      <label class="check"><input type="checkbox" name="read_on_ack" value="1" {% if read_on_ack %}checked{% endif %}> {{ t.read_on_ack_label }}</label>
+      <div class="hint">{{ t.read_on_ack_hint }}</div>
+    </div>
     <div class="form-grid">
       {% for s in settings %}
       <div>
