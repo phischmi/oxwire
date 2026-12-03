@@ -1,0 +1,67 @@
+# oxwire hinter Traefik v3.
+#
+# Voraussetzungen:
+#   - externes Docker-Netzwerk, in dem Traefik hängt (hier: "proxy")
+#   - Middlewares "crowdsec" und "dashboard-auth" existieren bereits.
+#     Das Suffix (@file / @docker) an deinen Provider anpassen!
+#   - .env mit OXWIRE_HOST (siehe .env.example)
+
+services:
+  oxwire:
+    image: oxwire:latest
+    build:
+      context: .
+      platforms:
+        - linux/amd64
+    container_name: oxwire
+    restart: unless-stopped
+    env_file: .env
+    environment:
+      OXWIRE_PUBLIC_URL: https://${OXWIRE_HOST}
+    volumes:
+      - oxwire-data:/data
+      # Alternativ Bind-Mount (Verzeichnis muss UID 65532 gehören oder `user:` setzen):
+      # - /volume1/docker/oxwire/data:/data
+    # user: "1000:10"
+    networks:
+      - proxy
+    labels:
+      - traefik.enable=true
+      - traefik.docker.network=proxy
+      - traefik.http.services.oxwire.loadbalancer.server.port=8080
+
+      # 1) Web-UI inkl. OAuth-Freigabeseite (/oauth/authorize): CrowdSec + Basic-Auth
+      - traefik.http.routers.oxwire-ui.rule=Host(`${OXWIRE_HOST}`)
+      - traefik.http.routers.oxwire-ui.entrypoints=websecure
+      - traefik.http.routers.oxwire-ui.tls=true
+      - traefik.http.routers.oxwire-ui.middlewares=crowdsec@file,dashboard-auth@file
+      - traefik.http.routers.oxwire-ui.service=oxwire
+      - traefik.http.routers.oxwire-ui.priority=10
+
+      # 2) Maschinen-Endpunkte für Claude: MCP + OAuth-Discovery/Token/Registrierung.
+      #    Kein Basic-Auth (Claudes Backend ruft sie auf); oxwire prüft selbst das Bearer-Token.
+      - traefik.http.routers.oxwire-mcp.rule=Host(`${OXWIRE_HOST}`) && (Path(`/mcp`) || PathPrefix(`/.well-known/oauth-`) || Path(`/oauth/token`) || Path(`/oauth/register`))
+      - traefik.http.routers.oxwire-mcp.entrypoints=websecure
+      - traefik.http.routers.oxwire-mcp.tls=true
+      - traefik.http.routers.oxwire-mcp.middlewares=crowdsec@file
+      # Optionale Härtung: nur Anthropics Egress-Netz zulassen (bricht, falls Anthropic die IPs ändert,
+      # und sperrt Claude Code/Tests von anderswo aus):
+      # - traefik.http.middlewares.oxwire-anthropic.ipallowlist.sourcerange=160.79.104.0/21
+      # - traefik.http.routers.oxwire-mcp.middlewares=crowdsec@file,oxwire-anthropic
+      - traefik.http.routers.oxwire-mcp.service=oxwire
+      - traefik.http.routers.oxwire-mcp.priority=100
+
+      # 3) Atom-Feed der Digests (geheimes Token im Pfad) für Feed-Reader, ohne Basic-Auth
+      - traefik.http.routers.oxwire-feed.rule=Host(`${OXWIRE_HOST}`) && PathPrefix(`/feed/`)
+      - traefik.http.routers.oxwire-feed.entrypoints=websecure
+      - traefik.http.routers.oxwire-feed.tls=true
+      - traefik.http.routers.oxwire-feed.middlewares=crowdsec@file
+      - traefik.http.routers.oxwire-feed.service=oxwire
+      - traefik.http.routers.oxwire-feed.priority=100
+
+volumes:
+  oxwire-data:
+
+networks:
+  proxy:
+    external: true

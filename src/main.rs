@@ -63,7 +63,7 @@ async fn healthcheck() -> Result<()> {
 async fn serve() -> Result<()> {
     let cfg = Arc::new(Config::from_env()?);
     init_logging(cfg.log_json);
-    info!(version = env!("CARGO_PKG_VERSION"), public_url = %cfg.public_url, "starting oxwire");
+    info!(version = env!("CARGO_PKG_VERSION"), public_url = %cfg.base(), "starting oxwire");
     if cfg.public_url.scheme() != "https" {
         tracing::warn!("OXWIRE_PUBLIC_URL is not https – OAuth with claude.ai requires https");
     }
