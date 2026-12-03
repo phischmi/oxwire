@@ -1,3 +1,5 @@
+<img src="static/logo.svg" alt="" width="72" align="right">
+
 # oxwire
 
 Selbst gehosteter RSS/Atom-Aggregator mit **MCP-Schnittstelle** für KI-geschriebene Nachrichten-Digests.
@@ -150,6 +152,10 @@ Unterstützt: `ClientLogin`, `token`, `user-info`, `subscription/list|edit|quick
 `mark-all-as-read`. Nicht unterstützt: Labels an einzelnen Artikeln sowie `rename-tag`/`disable-tag`
 (Themen pflegst du in oxwire, weil sie auch den Digest steuern).
 
+**Auf dem Handy:** oxwire bringt ein Web-App-Manifest und App-Icons mit. Über *Zum Home-Bildschirm*
+(iOS: Teilen-Menü, Android: Browsermenü) liegt es wie eine App auf dem Homescreen und öffnet ohne
+Browserleiste.
+
 **Sprache:** Der Umschalter oben rechts (DE/EN) gilt pro Browser und wird in einem Cookie gespeichert.
 Ohne Cookie richtet sich oxwire nach der Browsersprache. Die Sprache des Digests bestimmt dein Prompt.
 
@@ -193,13 +199,14 @@ Healthcheck: `GET /healthz` (prüft die DB). Im Image läuft `oxwire healthcheck
 
 ## Traefik
 
-`docker-compose.yml` legt vier Router auf denselben Host:
+`docker-compose.yml` legt fünf Router auf denselben Host:
 
 | Router | Pfade | Middlewares | Zweck |
 |---|---|---|---|
 | `oxwire-mcp` | `/mcp`, `/.well-known/oauth-*`, `/oauth/token`, `/oauth/register` | `crowdsec` | Wird von Claudes Backend aufgerufen, **kein Basic-Auth**. oxwire prüft das Bearer-Token selbst. |
 | `oxwire-feed` | `/feed/…` | `crowdsec` | Atom-Feed für Feed-Reader (Geheimnis im Pfad) |
 | `oxwire-reader` | `/accounts/ClientLogin`, `/reader/api/0/…`, `/api/greader.php/…` | `crowdsec` | Google-Reader-API für Reader-Apps; eigene Anmeldung |
+| `oxwire-static` | `/static/…` | `crowdsec` | CSS, JS, Icons und Manifest (nichts Geheimes); ohne Basic-Auth, weil Homescreen-Icons oft ohne Zugangsdaten geladen werden |
 | `oxwire-ui` | alles andere, inkl. `/oauth/authorize` | `crowdsec`, `dashboard-auth` | Web-UI und OAuth-Freigabeseite |
 
 Anpassen:
@@ -336,7 +343,7 @@ src/
 ├── opml.rs          Import/Export
 └── web/             Router, Seiten, Sprachen (i18n.rs, tr.rs), Atom-Feed, Markdown-Rendering
 migrations/          SQLite-Schema
-templates/, static/  askama-Templates, CSS, htmx (eingebettet ins Binary)
+templates/, static/  askama-Templates, CSS, htmx, Logo/Icons, Manifest (eingebettet ins Binary)
 ```
 
 **Deduplizierung:** pro Feed über die GUID. Fehlt sie, über den normalisierten Link (ohne `utm_*` und
