@@ -101,7 +101,8 @@ pub async fn authorization_server(State(s): State<AppState>) -> Response {
 
 fn no_store(body: impl IntoResponse) -> Response {
     let mut r = body.into_response();
-    r.headers_mut().insert(header::CACHE_CONTROL, "no-store".parse().unwrap());
+    r.headers_mut()
+        .insert(header::CACHE_CONTROL, "no-store".parse().unwrap());
     r
 }
 
@@ -111,7 +112,10 @@ fn no_store(body: impl IntoResponse) -> Response {
 fn is_loopback_redirect(uri: &str) -> bool {
     Url::parse(uri).is_ok_and(|u| {
         u.scheme() == "http"
-            && matches!(u.host_str(), Some("localhost" | "127.0.0.1" | "[::1]" | "::1"))
+            && matches!(
+                u.host_str(),
+                Some("localhost" | "127.0.0.1" | "[::1]" | "::1")
+            )
     })
 }
 
@@ -157,14 +161,24 @@ struct OAuthError {
 }
 
 fn oauth_error(status: StatusCode, error: &'static str, desc: impl Into<String>) -> Response {
-    no_store((status, Json(OAuthError { error, error_description: desc.into() })))
+    no_store((
+        status,
+        Json(OAuthError {
+            error,
+            error_description: desc.into(),
+        }),
+    ))
 }
 
 pub async fn register(State(s): State<AppState>, body: axum::body::Bytes) -> Response {
     let req: RegisterRequest = match serde_json::from_slice(&body) {
         Ok(r) => r,
         Err(e) => {
-            return oauth_error(StatusCode::BAD_REQUEST, "invalid_client_metadata", e.to_string());
+            return oauth_error(
+                StatusCode::BAD_REQUEST,
+                "invalid_client_metadata",
+                e.to_string(),
+            );
         }
     };
     if req.redirect_uris.is_empty() {
@@ -208,7 +222,11 @@ pub async fn register(State(s): State<AppState>, body: axum::body::Bytes) -> Res
     .await
     {
         tracing::error!(error = ?e, "client registration failed");
-        return oauth_error(StatusCode::INTERNAL_SERVER_ERROR, "server_error", "storage failed");
+        return oauth_error(
+            StatusCode::INTERNAL_SERVER_ERROR,
+            "server_error",
+            "storage failed",
+        );
     }
     tracing::info!(%client_id, client_name = ?name, "OAuth client registered");
     let mut body = json!({
@@ -319,7 +337,11 @@ fn consent_error(msg: impl Into<String>) -> AppResult<Response> {
         nonce: String::new(),
         error: Some(msg.into()),
     };
-    Ok((StatusCode::BAD_REQUEST, Html(page.render().map_err(anyhow::Error::from)?)).into_response())
+    Ok((
+        StatusCode::BAD_REQUEST,
+        Html(page.render().map_err(anyhow::Error::from)?),
+    )
+        .into_response())
 }
 
 fn resource_ok(s: &AppState, resource: Option<&str>) -> bool {
@@ -374,10 +396,19 @@ pub async fn authorize_get(
 
     // From here on errors are reported to the client via redirect.
     let fail = |err: &str, desc: &str| -> AppResult<Response> {
-        Ok(error_redirect(&s, &redirect_uri, q.state.as_deref(), err, desc))
+        Ok(error_redirect(
+            &s,
+            &redirect_uri,
+            q.state.as_deref(),
+            err,
+            desc,
+        ))
     };
     if q.response_type.as_deref() != Some("code") {
-        return fail("unsupported_response_type", "only response_type=code is supported");
+        return fail(
+            "unsupported_response_type",
+            "only response_type=code is supported",
+        );
     }
     let Some(challenge) = q.code_challenge.filter(|c| (43..=128).contains(&c.len())) else {
         return fail("invalid_request", "PKCE code_challenge is required");
@@ -395,13 +426,19 @@ pub async fn authorize_get(
         let mut pending = s.oauth.pending.lock().unwrap();
         pending.retain(|_, p| p.expires_at > now);
         if pending.len() >= MAX_PENDING_CONSENTS {
-            return fail("temporarily_unavailable", "too many pending authorization requests");
+            return fail(
+                "temporarily_unavailable",
+                "too many pending authorization requests",
+            );
         }
         pending.insert(
             nonce.clone(),
             PendingConsent {
                 client_id: client.client_id.clone(),
-                client_name: client.client_name.clone().unwrap_or_else(|| client.client_id.clone()),
+                client_name: client
+                    .client_name
+                    .clone()
+                    .unwrap_or_else(|| client.client_id.clone()),
                 redirect_uri: redirect_uri.clone(),
                 state: q.state.clone(),
                 code_challenge: challenge,
@@ -413,7 +450,9 @@ pub async fn authorize_get(
     let page = ConsentPage {
         title: "Zugriff erlauben",
         nav: "",
-        client_name: client.client_name.unwrap_or_else(|| "Unbenannter Client".into()),
+        client_name: client
+            .client_name
+            .unwrap_or_else(|| "Unbenannter Client".into()),
         client_id: client.client_id,
         redirect_host: Url::parse(&redirect_uri)
             .ok()
@@ -443,7 +482,13 @@ pub async fn authorize_post(
     }
     if f.decision != "allow" {
         tracing::info!(client_id = %p.client_id, "OAuth consent denied");
-        return Ok(error_redirect(&s, &p.redirect_uri, p.state.as_deref(), "access_denied", "denied by user"));
+        return Ok(error_redirect(
+            &s,
+            &p.redirect_uri,
+            p.state.as_deref(),
+            "access_denied",
+            "denied by user",
+        ));
     }
     let code = random_token(32);
     db::oauth::insert_code(
@@ -469,7 +514,13 @@ pub async fn authorize_post(
     Ok(Redirect::to(url.as_str()).into_response())
 }
 
-fn error_redirect(s: &AppState, redirect_uri: &str, state: Option<&str>, err: &str, desc: &str) -> Response {
+fn error_redirect(
+    s: &AppState,
+    redirect_uri: &str,
+    state: Option<&str>,
+    err: &str,
+    desc: &str,
+) -> Response {
     let Ok(mut url) = Url::parse(redirect_uri) else {
         return (StatusCode::BAD_REQUEST, "invalid redirect_uri").into_response();
     };
@@ -514,7 +565,10 @@ fn client_credentials(headers: &HeaderMap, req: &TokenRequest) -> (Option<String
     if let Some(basic) = headers
         .get(header::AUTHORIZATION)
         .and_then(|v| v.to_str().ok())
-        .and_then(|v| v.strip_prefix("Basic ").or_else(|| v.strip_prefix("basic ")))
+        .and_then(|v| {
+            v.strip_prefix("Basic ")
+                .or_else(|| v.strip_prefix("basic "))
+        })
         && let Ok(decoded) = STANDARD.decode(basic.trim())
         && let Ok(s) = String::from_utf8(decoded)
         && let Some((id, secret)) = s.split_once(':')
@@ -542,7 +596,11 @@ async fn authenticate_client(
     if let Some(hash) = &client.client_secret_hash {
         let ok = secret.is_some_and(|sec| ct_eq(&sha256_hex(sec), hash));
         if !ok {
-            return Err(oauth_error(StatusCode::UNAUTHORIZED, "invalid_client", "client authentication failed"));
+            return Err(oauth_error(
+                StatusCode::UNAUTHORIZED,
+                "invalid_client",
+                "client authentication failed",
+            ));
         }
     }
     Ok(client)
@@ -558,13 +616,25 @@ pub async fn token(
     }
 }
 
-async fn token_inner(s: &AppState, headers: &HeaderMap, req: &TokenRequest) -> Result<Response, Response> {
+async fn token_inner(
+    s: &AppState,
+    headers: &HeaderMap,
+    req: &TokenRequest,
+) -> Result<Response, Response> {
     let server_err = |e: anyhow::Error| {
         tracing::error!(error = ?e, "token endpoint failed");
-        oauth_error(StatusCode::INTERNAL_SERVER_ERROR, "server_error", "internal error")
+        oauth_error(
+            StatusCode::INTERNAL_SERVER_ERROR,
+            "server_error",
+            "internal error",
+        )
     };
     if !resource_ok(s, req.resource.as_deref()) {
-        return Err(oauth_error(StatusCode::BAD_REQUEST, "invalid_target", "unknown resource"));
+        return Err(oauth_error(
+            StatusCode::BAD_REQUEST,
+            "invalid_target",
+            "unknown resource",
+        ));
     }
     let (client_id, secret) = client_credentials(headers, req);
 
@@ -589,19 +659,28 @@ async fn token_inner(s: &AppState, headers: &HeaderMap, req: &TokenRequest) -> R
                 return Err(invalid("code was issued to another client"));
             }
             authenticate_client(s, &client_id, secret.as_deref()).await?;
-            if req.redirect_uri.as_deref().is_some_and(|r| r != stored.redirect_uri) {
+            if req
+                .redirect_uri
+                .as_deref()
+                .is_some_and(|r| r != stored.redirect_uri)
+            {
                 return Err(invalid("redirect_uri mismatch"));
             }
             if !ct_eq(&sha256_b64url(verifier), &stored.code_challenge) {
                 return Err(invalid("PKCE verification failed"));
             }
-            let resp = issue_tokens(s, &client_id, stored.scope.as_deref()).await.map_err(server_err)?;
+            let resp = issue_tokens(s, &client_id, stored.scope.as_deref())
+                .await
+                .map_err(server_err)?;
             tracing::info!(%client_id, "issued tokens (authorization_code)");
             Ok(resp)
         }
         "refresh_token" => {
             let invalid = |d: &str| oauth_error(StatusCode::BAD_REQUEST, "invalid_grant", d);
-            let rt = req.refresh_token.as_deref().ok_or_else(|| invalid("refresh_token missing"))?;
+            let rt = req
+                .refresh_token
+                .as_deref()
+                .ok_or_else(|| invalid("refresh_token missing"))?;
             let stored = db::oauth::get_refresh(&s.db, rt)
                 .await
                 .map_err(server_err)?
@@ -610,7 +689,10 @@ async fn token_inner(s: &AppState, headers: &HeaderMap, req: &TokenRequest) -> R
             if stored.revoked_at.is_some() || stored.expires_at < now {
                 return Err(invalid("refresh token expired or revoked"));
             }
-            if stored.rotated_at.is_some_and(|r| r + REFRESH_GRACE_SECS < now) {
+            if stored
+                .rotated_at
+                .is_some_and(|r| r + REFRESH_GRACE_SECS < now)
+            {
                 return Err(invalid("refresh token was already used"));
             }
             let client_id = client_id.unwrap_or_else(|| stored.client_id.clone());
@@ -618,8 +700,12 @@ async fn token_inner(s: &AppState, headers: &HeaderMap, req: &TokenRequest) -> R
                 return Err(invalid("refresh token was issued to another client"));
             }
             authenticate_client(s, &client_id, secret.as_deref()).await?;
-            db::oauth::mark_rotated(&s.db, rt).await.map_err(server_err)?;
-            let resp = issue_tokens(s, &client_id, stored.scope.as_deref()).await.map_err(server_err)?;
+            db::oauth::mark_rotated(&s.db, rt)
+                .await
+                .map_err(server_err)?;
+            let resp = issue_tokens(s, &client_id, stored.scope.as_deref())
+                .await
+                .map_err(server_err)?;
             tracing::debug!(%client_id, "issued tokens (refresh_token)");
             Ok(resp)
         }
@@ -631,14 +717,26 @@ async fn token_inner(s: &AppState, headers: &HeaderMap, req: &TokenRequest) -> R
     }
 }
 
-async fn issue_tokens(s: &AppState, client_id: &str, scope: Option<&str>) -> anyhow::Result<Response> {
+async fn issue_tokens(
+    s: &AppState,
+    client_id: &str,
+    scope: Option<&str>,
+) -> anyhow::Result<Response> {
     let access = format!("oxa_{}", random_token(32));
     let refresh = format!("oxr_{}", random_token(32));
     let access_ttl = s.cfg.access_token_ttl.as_secs() as i64;
     let refresh_ttl = s.cfg.refresh_token_ttl.as_secs() as i64;
     let scope = scope.unwrap_or(SCOPE);
     db::oauth::insert_token(&s.db, &access, "access", client_id, Some(scope), access_ttl).await?;
-    db::oauth::insert_token(&s.db, &refresh, "refresh", client_id, Some(scope), refresh_ttl).await?;
+    db::oauth::insert_token(
+        &s.db,
+        &refresh,
+        "refresh",
+        client_id,
+        Some(scope),
+        refresh_ttl,
+    )
+    .await?;
     let mut resp = no_store(Json(TokenResponse {
         access_token: access,
         token_type: "Bearer",
@@ -646,7 +744,8 @@ async fn issue_tokens(s: &AppState, client_id: &str, scope: Option<&str>) -> any
         refresh_token: refresh,
         scope: scope.to_string(),
     }));
-    resp.headers_mut().insert(header::PRAGMA, "no-cache".parse().unwrap());
+    resp.headers_mut()
+        .insert(header::PRAGMA, "no-cache".parse().unwrap());
     Ok(resp)
 }
 

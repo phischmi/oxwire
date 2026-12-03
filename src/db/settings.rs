@@ -56,7 +56,10 @@ pub async fn load(db: &Db, d: &SettingDefaults) -> Result<Settings> {
 }
 
 pub async fn set(db: &Db, key: &str, value: i64) -> Result<()> {
-    anyhow::ensure!(BOUNDS.iter().any(|(k, _, _)| *k == key), "unknown setting {key}");
+    anyhow::ensure!(
+        BOUNDS.iter().any(|(k, _, _)| *k == key),
+        "unknown setting {key}"
+    );
     sqlx::query(
         "INSERT INTO settings (key, value) VALUES (?, ?) \
          ON CONFLICT(key) DO UPDATE SET value = excluded.value",
@@ -70,6 +73,31 @@ pub async fn set(db: &Db, key: &str, value: i64) -> Result<()> {
 
 /// Remove a stored override so the env default applies again.
 pub async fn reset(db: &Db, key: &str) -> Result<()> {
-    sqlx::query("DELETE FROM settings WHERE key = ?").bind(key).execute(db).await?;
+    sqlx::query("DELETE FROM settings WHERE key = ?")
+        .bind(key)
+        .execute(db)
+        .await?;
     Ok(())
+}
+
+/// Internal bookkeeping values (not user settings), stored with a `meta:` prefix.
+pub async fn set_meta(db: &Db, key: &str, value: &str) -> Result<()> {
+    sqlx::query(
+        "INSERT INTO settings (key, value) VALUES (?, ?) \
+         ON CONFLICT(key) DO UPDATE SET value = excluded.value",
+    )
+    .bind(format!("meta:{key}"))
+    .bind(value)
+    .execute(db)
+    .await?;
+    Ok(())
+}
+
+pub async fn get_meta(db: &Db, key: &str) -> Result<Option<String>> {
+    Ok(
+        sqlx::query_scalar("SELECT value FROM settings WHERE key = ?")
+            .bind(format!("meta:{key}"))
+            .fetch_optional(db)
+            .await?,
+    )
 }

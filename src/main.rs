@@ -11,7 +11,14 @@ fn init_logging(json: bool) {
         .unwrap_or_else(|_| EnvFilter::new("info,tower_http=info,sqlx=warn,rmcp=warn"));
     let registry = tracing_subscriber::registry().with(filter);
     if json {
-        registry.with(fmt::layer().json().flatten_event(true).with_current_span(false)).init();
+        registry
+            .with(
+                fmt::layer()
+                    .json()
+                    .flatten_event(true)
+                    .with_current_span(false),
+            )
+            .init();
     } else {
         registry.with(fmt::layer().compact()).init();
     }
@@ -64,6 +71,7 @@ async fn serve() -> Result<()> {
     if !cfg.database_url.contains(":memory:") {
         std::fs::create_dir_all(&cfg.data_dir).ok();
     }
+    oxwire::web::views::set_timezone(cfg.timezone);
     let db = db::connect(&cfg.database_url).await?;
     let state = AppState::new(db, cfg.clone())?;
     let shutdown = CancellationToken::new();
@@ -102,7 +110,8 @@ async fn shutdown_signal() {
     };
     #[cfg(unix)]
     let term = async {
-        if let Ok(mut s) = tokio::signal::unix::signal(tokio::signal::unix::SignalKind::terminate()) {
+        if let Ok(mut s) = tokio::signal::unix::signal(tokio::signal::unix::SignalKind::terminate())
+        {
             s.recv().await;
         }
     };

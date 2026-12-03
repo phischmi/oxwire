@@ -1,0 +1,96 @@
+{% extends "base.html" %}
+{% block content %}
+<div class="page-head">
+  <h1>Dashboard</h1>
+  <form method="post" action="/poll-all" hx-post="/poll-all" hx-swap="outerHTML">
+    <button type="submit">↻ Alle Feeds jetzt abrufen</button>
+  </form>
+</div>
+{% include "_flash.html" %}
+
+<div class="grid">
+  <div class="card {{ ack_class }}">
+    <div class="stat-label">Letzte Quittierung</div>
+    <div class="stat-value">{{ ack_headline }}</div>
+    <div class="stat-sub">{{ ack_abs }}</div>
+    <div class="stat-sub">Letzter Abruf durch die KI: {{ last_pending_call }}</div>
+    {% if ack_class == "warn" || ack_class == "danger" %}
+    <div class="stat-sub mt-s"><strong>Seit über {{ stale_hours }}&nbsp;Std. kein Digest quittiert</strong> –
+      laufen die geplanten Läufe noch?</div>
+    {% endif %}
+  </div>
+  <div class="card">
+    <div class="stat-label">Offene Artikel</div>
+    <div class="stat-value">{{ open }}</div>
+    <div class="stat-sub">{{ oldest_open }}</div>
+  </div>
+  <div class="card {% if !failing.is_empty() %}warn{% endif %}">
+    <div class="stat-label">Feeds</div>
+    <div class="stat-value">{{ feed_count }}</div>
+    <div class="stat-sub">
+      {% if failing.is_empty() %}alle ohne Fehler{% else %}{{ failing.len() }} mit Fehlern{% endif %}
+      · alle {{ poll_interval }}&nbsp;Min.
+    </div>
+  </div>
+</div>
+
+{% if !failing.is_empty() %}
+<div class="card">
+  <h2>Fehlerhafte Feeds</h2>
+  <div class="table-wrap">
+    <table>
+      <thead><tr><th>Feed</th><th>Fehler</th><th class="hide-sm">Zuletzt OK</th><th></th></tr></thead>
+      <tbody>
+      {% for f in failing %}
+        <tr>
+          <td><a href="/feeds/{{ f.id }}">{{ f.name }}</a><div class="muted small break">{{ f.url }}</div></td>
+          <td><span class="badge danger">{{ f.error_count }}×</span>
+            {% if let Some(e) = f.last_error %}<div class="small break">{{ e }}</div>{% endif %}</td>
+          <td class="hide-sm small nowrap">{{ f.last_success }}</td>
+          <td class="actions">
+            <form method="post" action="/feeds/{{ f.id }}/refresh" class="inline">
+              <button class="sm" type="submit">Erneut versuchen</button>
+            </form>
+          </td>
+        </tr>
+      {% endfor %}
+      </tbody>
+    </table>
+  </div>
+</div>
+{% endif %}
+
+<div class="grid wide">
+  <div class="card">
+    <div class="page-head mb-s">
+      <h2 class="m0">Zuletzt eingetroffen (offen)</h2>
+      <a class="small" href="/articles">alle →</a>
+    </div>
+    {% if recent.is_empty() %}
+      <p class="muted">Keine offenen Artikel.</p>
+    {% else %}
+    <ul class="list">
+      {% for a in recent %}
+      <li>
+        <div class="article-title">{% if let Some(u) = a.url %}<a href="{{ u }}" target="_blank" rel="noopener noreferrer">{{ a.title }}</a>{% else %}{{ a.title }}{% endif %}</div>
+        <div class="article-meta">{{ a.feed }} · <span title="{{ a.when_abs }}">{{ a.when }}</span></div>
+      </li>
+      {% endfor %}
+    </ul>
+    {% endif %}
+  </div>
+  <div class="card">
+    <div class="page-head mb-s">
+      <h2 class="m0">Letzter Digest</h2>
+      <a class="small" href="/digests">Archiv →</a>
+    </div>
+    {% if let Some((id, when, preview)) = last_digest %}
+      <p class="muted small">{{ when }}</p>
+      <p>{{ preview }}</p>
+      <a class="btn sm" href="/digests/{{ id }}">Ganzen Digest lesen</a>
+    {% else %}
+      <p class="muted">Noch kein Digest archiviert. Der Assistent kann den Text bei <span class="mono">ack_batch</span> als <span class="mono">digest_text</span> mitschicken.</p>
+    {% endif %}
+  </div>
+</div>
+{% endblock %}

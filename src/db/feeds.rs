@@ -71,21 +71,29 @@ pub async fn overview(db: &Db) -> Result<Vec<FeedOverview>> {
 }
 
 pub async fn get(db: &Db, id: i64) -> Result<Option<Feed>> {
-    Ok(sqlx::query_as::<_, Feed>(concat!("SELECT ", cols!(), " FROM feeds f WHERE f.id = ?"))
-        .bind(id)
-        .fetch_optional(db)
-        .await?)
+    Ok(
+        sqlx::query_as::<_, Feed>(concat!("SELECT ", cols!(), " FROM feeds f WHERE f.id = ?"))
+            .bind(id)
+            .fetch_optional(db)
+            .await?,
+    )
 }
 
 pub async fn find_by_url(db: &Db, url: &str) -> Result<Option<Feed>> {
-    Ok(sqlx::query_as::<_, Feed>(concat!("SELECT ", cols!(), " FROM feeds f WHERE f.url = ?"))
-        .bind(url)
-        .fetch_optional(db)
-        .await?)
+    Ok(
+        sqlx::query_as::<_, Feed>(concat!("SELECT ", cols!(), " FROM feeds f WHERE f.url = ?"))
+            .bind(url)
+            .fetch_optional(db)
+            .await?,
+    )
 }
 
 pub async fn failing(db: &Db) -> Result<Vec<Feed>> {
-    Ok(sqlx::query_as::<_, Feed>(concat!("SELECT ", cols!(), " FROM feeds f WHERE f.error_count > 0 AND f.enabled = 1 ORDER BY f.error_count DESC"))
+    Ok(sqlx::query_as::<_, Feed>(concat!(
+        "SELECT ",
+        cols!(),
+        " FROM feeds f WHERE f.error_count > 0 AND f.enabled = 1 ORDER BY f.error_count DESC"
+    ))
     .fetch_all(db)
     .await?)
 }
@@ -105,7 +113,12 @@ pub async fn create(db: &Db, f: &NewFeed) -> Result<Option<i64>> {
          VALUES (?, ?, ?, ?, ?) ON CONFLICT(url) DO NOTHING",
     )
     .bind(f.url.trim())
-    .bind(f.custom_title.as_deref().map(str::trim).filter(|s| !s.is_empty()))
+    .bind(
+        f.custom_title
+            .as_deref()
+            .map(str::trim)
+            .filter(|s| !s.is_empty()),
+    )
     .bind(&f.site_url)
     .bind(f.default_topic_id)
     .bind(now())
@@ -144,7 +157,10 @@ pub async fn update(
 }
 
 pub async fn delete(db: &Db, id: i64) -> Result<()> {
-    sqlx::query("DELETE FROM feeds WHERE id = ?").bind(id).execute(db).await?;
+    sqlx::query("DELETE FROM feeds WHERE id = ?")
+        .bind(id)
+        .execute(db)
+        .await?;
     Ok(())
 }
 
@@ -160,12 +176,16 @@ pub async fn mark_due(db: &Db, id: i64) -> Result<()> {
 /// Feeds whose next poll is due. Failing feeds back off exponentially
 /// (interval * 2^(errors-1), capped at 24h).
 pub async fn due(db: &Db, interval_secs: i64, at: i64) -> Result<Vec<Feed>> {
-    Ok(sqlx::query_as::<_, Feed>(concat!("SELECT ", cols!(), " FROM feeds f
+    Ok(sqlx::query_as::<_, Feed>(concat!(
+        "SELECT ",
+        cols!(),
+        " FROM feeds f
          WHERE f.enabled = 1 AND (
             f.last_fetched_at IS NULL OR
             f.last_fetched_at + min(?1 * (1 << min(max(f.error_count - 1, 0), 6)), 86400) <= ?2
          )
-         ORDER BY f.last_fetched_at IS NOT NULL, f.last_fetched_at"))
+         ORDER BY f.last_fetched_at IS NOT NULL, f.last_fetched_at"
+    ))
     .bind(interval_secs)
     .bind(at)
     .fetch_all(db)

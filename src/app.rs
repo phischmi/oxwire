@@ -2,7 +2,9 @@
 
 use std::sync::Arc;
 
-use crate::{auth::oauth::OAuthState, config::Config, db::Db, digest::DigestService, poller::Poller};
+use crate::{
+    auth::oauth::OAuthState, config::Config, db::Db, digest::DigestService, poller::Poller,
+};
 
 #[derive(Clone)]
 pub struct AppState {

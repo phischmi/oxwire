@@ -56,7 +56,13 @@ pub async fn create(db: &Db, name: &str, description: &str, sort_order: i64) -> 
     Ok(id)
 }
 
-pub async fn update(db: &Db, id: i64, name: &str, description: &str, sort_order: i64) -> Result<()> {
+pub async fn update(
+    db: &Db,
+    id: i64,
+    name: &str,
+    description: &str,
+    sort_order: i64,
+) -> Result<()> {
     sqlx::query("UPDATE topics SET name = ?, description = ?, sort_order = ? WHERE id = ?")
         .bind(name.trim())
         .bind(description.trim())
@@ -68,7 +74,10 @@ pub async fn update(db: &Db, id: i64, name: &str, description: &str, sort_order:
 }
 
 pub async fn delete(db: &Db, id: i64) -> Result<()> {
-    sqlx::query("DELETE FROM topics WHERE id = ?").bind(id).execute(db).await?;
+    sqlx::query("DELETE FROM topics WHERE id = ?")
+        .bind(id)
+        .execute(db)
+        .await?;
     Ok(())
 }
 

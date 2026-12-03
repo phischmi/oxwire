@@ -1,0 +1,50 @@
+{% extends "base.html" %}
+{% block content %}
+<div class="page-head"><h1>Themen</h1></div>
+{% include "_flash.html" %}
+
+<p class="muted">Die feste Themenliste für deinen Digest. Die Beschreibung hilft der KI bei der Zuordnung, also lieber konkret formulieren
+  (z.&nbsp;B. „Bundes- und Landespolitik, Wahlen, Gesetzgebung; keine Wirtschaftspolitik“). Die Reihenfolge bestimmt die Gliederung.</p>
+
+<div class="card">
+  <h2>Neues Thema</h2>
+  <form method="post" action="/topics">
+    <div class="form-grid">
+      <div><label for="name">Name</label><input id="name" name="name" type="text" required maxlength="60"></div>
+      <div><label for="sort_order">Reihenfolge</label><input id="sort_order" name="sort_order" type="number" value="{{ next_order }}"></div>
+    </div>
+    <div class="form-row mt">
+      <label for="description">Beschreibung</label>
+      <textarea id="description" name="description" rows="2" placeholder="Was gehört in dieses Thema, was nicht?"></textarea>
+    </div>
+    <div class="form-actions"><button class="primary" type="submit">Anlegen</button></div>
+  </form>
+</div>
+
+{% for v in topics %}
+<div class="card" id="topic-{{ v.t.id }}">
+  <form method="post" action="/topics/{{ v.t.id }}">
+    <div class="form-grid">
+      <div><label>Name</label><input name="name" type="text" required maxlength="60" value="{{ v.t.name }}"></div>
+      <div><label>Reihenfolge</label><input name="sort_order" type="number" value="{{ v.t.sort_order }}"></div>
+    </div>
+    <div class="form-row mt">
+      <label>Beschreibung</label>
+      <textarea name="description" rows="2">{{ v.t.description }}</textarea>
+      <div class="hint">Standardthema von {{ v.feed_count }} Feed(s)</div>
+    </div>
+    <div class="form-actions">
+      <button type="submit">Speichern</button>
+      <button class="danger" type="submit" formaction="/topics/{{ v.t.id }}/delete"
+              hx-post="/topics/{{ v.t.id }}/delete" hx-target="#topic-{{ v.t.id }}" hx-swap="outerHTML"
+              hx-confirm="Thema „{{ v.t.name }}“ löschen? Feeds verlieren damit ihr Standardthema.">Löschen</button>
+    </div>
+  </form>
+</div>
+{% endfor %}
+
+<div class="card dim">
+  <div class="page-head mb-s"><h3 class="m0">{{ fallback_name }}</h3><span class="badge">immer vorhanden</span></div>
+  <p class="muted small m0">{{ fallback_description }}</p>
+</div>
+{% endblock %}

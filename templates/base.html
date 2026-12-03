@@ -4,6 +4,7 @@
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width, initial-scale=1">
   <meta name="color-scheme" content="light dark">
+  <meta name="htmx-config" content='{"includeIndicatorStyles":false,"allowEval":false}'>
   <title>{{ title }} · oxwire</title>
   <link rel="icon" href="/static/favicon.svg" type="image/svg+xml">
   <link rel="stylesheet" href="/static/app.css?v={{ crate::web::ASSET_VERSION }}">
@@ -24,7 +25,7 @@
         <a href="/settings" {% if nav == "settings" %}class="active"{% endif %}>Einstellungen</a>
       </nav>
       {% else %}
-      <div style="flex:1"></div>
+      <div class="spacer"></div>
       {% endif %}
       <button id="theme-toggle" class="theme-toggle" type="button" title="Hell/Dunkel umschalten" aria-label="Hell/Dunkel umschalten">☾</button>
     </div>

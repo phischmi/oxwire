@@ -44,7 +44,11 @@ pub fn parse_feed(body: &[u8], feed_url: &str, now: i64) -> Result<ParsedFeed> {
         .filter(|a| seen.insert(a.dedup_key.clone()))
         .collect();
 
-    Ok(ParsedFeed { title, site_url, entries })
+    Ok(ParsedFeed {
+        title,
+        site_url,
+        entries,
+    })
 }
 
 fn pick_link(links: &[Link]) -> Option<&str> {
@@ -96,7 +100,11 @@ fn convert_entry(e: &Entry, now: i64) -> Option<NewArticle> {
         dedup_key,
         guid,
         url,
-        title: if title.is_empty() { "(ohne Titel)".into() } else { title },
+        title: if title.is_empty() {
+            "(ohne Titel)".into()
+        } else {
+            title
+        },
         summary,
         author,
         published_at,
@@ -136,7 +144,11 @@ mod tests {
         let now = 1_900_000_000;
         let f = parse_feed(RSS.as_bytes(), "https://example.com/feed", now).unwrap();
         assert_eq!(f.title.as_deref(), Some("Test & Co"));
-        assert_eq!(f.entries.len(), 2, "duplicate link within one feed is dropped");
+        assert_eq!(
+            f.entries.len(),
+            2,
+            "duplicate link within one feed is dropped"
+        );
         let a = &f.entries[0];
         assert_eq!(a.dedup_key, "g:abc-1");
         assert_eq!(a.summary, "Teaser fett");
@@ -150,7 +162,12 @@ mod tests {
 <feed xmlns="http://www.w3.org/2005/Atom"><title>Atom</title><id>urn:x</id><updated>2026-12-01T00:00:00Z</updated>
 <entry><title type="html">A &lt;i&gt;b&lt;/i&gt;</title><id>urn:e1</id><updated>2026-12-01T00:00:00Z</updated>
 <link href="/post/1"/><content type="html">&lt;p&gt;Body&lt;/p&gt;</content></entry></feed>"#;
-        let f = parse_feed(atom.as_bytes(), "https://blog.example.org/atom.xml", 1_900_000_000).unwrap();
+        let f = parse_feed(
+            atom.as_bytes(),
+            "https://blog.example.org/atom.xml",
+            1_900_000_000,
+        )
+        .unwrap();
         let e = &f.entries[0];
         assert_eq!(e.title, "A b");
         assert_eq!(e.summary, "Body");

@@ -1,6 +1,7 @@
 //! HTTP routing: UI, OAuth, MCP, health, static assets.
 
 pub mod pages;
+pub mod views;
 
 use axum::{
     Router,
@@ -24,20 +25,37 @@ pub fn router(state: AppState, shutdown: CancellationToken) -> Router {
     let mcp_service = mcp::service(state.digest.clone(), &state.cfg, shutdown);
 
     // Machine-facing endpoints: called by Claude's backend (no basic auth at the proxy).
-    let mcp_routes = Router::new()
-        .nest_service("/mcp", mcp_service)
-        .layer(middleware::from_fn_with_state(state.clone(), auth::require_bearer));
+    let mcp_routes =
+        Router::new()
+            .nest_service("/mcp", mcp_service)
+            .layer(middleware::from_fn_with_state(
+                state.clone(),
+                auth::require_bearer,
+            ));
     let oauth_public = Router::new()
-        .route("/.well-known/oauth-protected-resource", get(auth::oauth::protected_resource))
-        .route("/.well-known/oauth-protected-resource/mcp", get(auth::oauth::protected_resource))
-        .route("/.well-known/oauth-authorization-server", get(auth::oauth::authorization_server))
+        .route(
+            "/.well-known/oauth-protected-resource",
+            get(auth::oauth::protected_resource),
+        )
+        .route(
+            "/.well-known/oauth-protected-resource/mcp",
+            get(auth::oauth::protected_resource),
+        )
+        .route(
+            "/.well-known/oauth-authorization-server",
+            get(auth::oauth::authorization_server),
+        )
         .route("/oauth/register", post(auth::oauth::register))
         .route("/oauth/token", post(auth::oauth::token))
         .layer(RequestBodyLimitLayer::new(64 * 1024));
 
     // Human-facing endpoints: protected by basic auth at the proxy.
     let ui = pages::routes()
-        .route("/oauth/authorize", get(auth::oauth::authorize_get).post(auth::oauth::authorize_post))
+        .route(
+            "/oauth/authorize",
+            get(auth::oauth::authorize_get).post(auth::oauth::authorize_post),
+        )
+        .layer(middleware::from_fn(htmx_redirect))
         .layer(middleware::from_fn(csrf_guard))
         .layer(SetResponseHeaderLayer::overriding(
             header::X_FRAME_OPTIONS,
@@ -86,12 +104,16 @@ async fn csrf_guard(req: Request, next: Next) -> Response {
                     h.get(header::HOST).and_then(|v| v.to_str().ok()),
                 ) {
                     (Some(origin), Some(host)) => {
-                        url::Url::parse(origin).ok().and_then(|u| {
-                            u.host_str().map(|oh| match u.port() {
-                                Some(p) => format!("{oh}:{p}"),
-                                None => oh.to_string(),
+                        url::Url::parse(origin)
+                            .ok()
+                            .and_then(|u| {
+                                u.host_str().map(|oh| match u.port() {
+                                    Some(p) => format!("{oh}:{p}"),
+                                    None => oh.to_string(),
+                                })
                             })
-                        }).as_deref() != Some(host)
+                            .as_deref()
+                            != Some(host)
                     }
                     _ => false,
                 }
@@ -105,8 +127,28 @@ async fn csrf_guard(req: Request, next: Next) -> Response {
     next.run(req).await
 }
 
+/// htmx follows redirects inside XHR and would swap the whole target page
+/// into a fragment. Turn redirects into `HX-Redirect` for htmx requests so the
+/// browser navigates instead.
+async fn htmx_redirect(req: Request, next: Next) -> Response {
+    let is_htmx = req.headers().contains_key("hx-request");
+    let mut resp = next.run(req).await;
+    if is_htmx
+        && resp.status().is_redirection()
+        && let Some(loc) = resp.headers().get(header::LOCATION).cloned()
+    {
+        *resp.status_mut() = StatusCode::OK;
+        resp.headers_mut().remove(header::LOCATION);
+        resp.headers_mut().insert("hx-redirect", loc);
+    }
+    resp
+}
+
 async fn healthz(State(s): State<AppState>) -> Response {
-    match sqlx::query_scalar::<_, i64>("SELECT 1").fetch_one(&s.db).await {
+    match sqlx::query_scalar::<_, i64>("SELECT 1")
+        .fetch_one(&s.db)
+        .await
+    {
         Ok(_) => axum::Json(serde_json::json!({
             "status": "ok",
             "version": env!("CARGO_PKG_VERSION"),
@@ -125,9 +167,18 @@ async fn healthz(State(s): State<AppState>) -> Response {
 
 async fn static_file(axum::extract::Path(file): axum::extract::Path<String>) -> Response {
     let (body, ctype): (&'static [u8], &str) = match file.as_str() {
-        "app.css" => (include_bytes!("../../static/app.css"), "text/css; charset=utf-8"),
-        "app.js" => (include_bytes!("../../static/app.js"), "text/javascript; charset=utf-8"),
-        "htmx.min.js" => (include_bytes!("../../static/htmx.min.js"), "text/javascript; charset=utf-8"),
+        "app.css" => (
+            include_bytes!("../../static/app.css"),
+            "text/css; charset=utf-8",
+        ),
+        "app.js" => (
+            include_bytes!("../../static/app.js"),
+            "text/javascript; charset=utf-8",
+        ),
+        "htmx.min.js" => (
+            include_bytes!("../../static/htmx.min.js"),
+            "text/javascript; charset=utf-8",
+        ),
         "favicon.svg" => (include_bytes!("../../static/favicon.svg"), "image/svg+xml"),
         _ => return StatusCode::NOT_FOUND.into_response(),
     };

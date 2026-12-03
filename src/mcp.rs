@@ -17,7 +17,10 @@ use tokio_util::sync::CancellationToken;
 
 use crate::{
     config::Config,
-    db::{self, topics::{FALLBACK_DESCRIPTION, FALLBACK_TOPIC}},
+    db::{
+        self,
+        topics::{FALLBACK_DESCRIPTION, FALLBACK_TOPIC},
+    },
     digest::{AckOutcome, DigestService, MAX_BATCH, PendingBatch},
     util::ts_rfc3339,
 };
@@ -124,14 +127,20 @@ fn internal(e: anyhow::Error) -> String {
 #[tool_router(router = tool_router)]
 impl OxwireMcp {
     pub fn new(digest: DigestService) -> Self {
-        Self { digest, tool_router: Self::tool_router() }
+        Self {
+            digest,
+            tool_router: Self::tool_router(),
+        }
     }
 
     async fn topic_list(&self) -> anyhow::Result<Vec<TopicInfo>> {
         let mut topics: Vec<TopicInfo> = db::topics::list(self.digest.db())
             .await?
             .into_iter()
-            .map(|t| TopicInfo { name: t.name, description: t.description })
+            .map(|t| TopicInfo {
+                name: t.name,
+                description: t.description,
+            })
             .collect();
         topics.push(TopicInfo {
             name: FALLBACK_TOPIC.into(),
@@ -147,7 +156,9 @@ impl OxwireMcp {
         on its content; anything that does not fit goes to \"Sonstiges\". Read-only."
     )]
     pub async fn get_topics(&self) -> Result<Json<TopicsResponse>, String> {
-        Ok(Json(TopicsResponse { topics: self.topic_list().await.map_err(internal)? }))
+        Ok(Json(TopicsResponse {
+            topics: self.topic_list().await.map_err(internal)?,
+        }))
     }
 
     #[tool(
@@ -182,7 +193,11 @@ impl OxwireMcp {
                 }
             ),
         };
-        Ok(Json(PendingResponse { batch, topics, next_step }))
+        Ok(Json(PendingResponse {
+            batch,
+            topics,
+            next_step,
+        }))
     }
 
     #[tool(

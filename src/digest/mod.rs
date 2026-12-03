@@ -139,6 +139,7 @@ impl DigestService {
     pub async fn create_batch(&self, limit: Option<i64>) -> Result<PendingBatch> {
         let settings = self.settings().await?;
         let limit = limit.unwrap_or(settings.batch_limit).clamp(1, MAX_BATCH);
+        db::settings::set_meta(&self.db, "last_pending_call", &db::now().to_string()).await?;
         let teaser = settings.teaser_chars as usize;
 
         let mut tx = db::begin_write(&self.db).await?;
@@ -346,7 +347,10 @@ impl DigestService {
         .await?
         .rows_affected();
         if n > 0 {
-            warn!(count = n, days, "auto-acknowledged stale articles (no digest run picked them up)");
+            warn!(
+                count = n,
+                days, "auto-acknowledged stale articles (no digest run picked them up)"
+            );
         }
         Ok(n)
     }
@@ -375,15 +379,18 @@ impl DigestService {
         .execute(&self.db)
         .await?
         .rows_affected();
-        let articles_pruned = sqlx::query(
-            "DELETE FROM articles WHERE status = 'acked' AND first_seen_at < ?",
-        )
-        .bind(now - s.retention_days * 86_400)
-        .execute(&self.db)
-        .await?
-        .rows_affected();
+        let articles_pruned =
+            sqlx::query("DELETE FROM articles WHERE status = 'acked' AND first_seen_at < ?")
+                .bind(now - s.retention_days * 86_400)
+                .execute(&self.db)
+                .await?
+                .rows_affected();
         db::oauth::prune(&self.db).await?;
-        Ok(HousekeepingReport { auto_acked, batches_pruned, articles_pruned })
+        Ok(HousekeepingReport {
+            auto_acked,
+            batches_pruned,
+            articles_pruned,
+        })
     }
 
     /// Hourly housekeeping loop.
@@ -417,7 +424,17 @@ impl DigestService {
         let last_digest: Option<i64> = sqlx::query_scalar("SELECT max(created_at) FROM digests")
             .fetch_one(&self.db)
             .await?;
-        Ok(Status { open, last_ack, last_batch, oldest_open, last_digest })
+        let last_pending_call = db::settings::get_meta(&self.db, "last_pending_call")
+            .await?
+            .and_then(|v| v.parse().ok());
+        Ok(Status {
+            open,
+            last_ack,
+            last_batch,
+            oldest_open,
+            last_digest,
+            last_pending_call,
+        })
     }
 }
 
@@ -428,6 +445,8 @@ pub struct Status {
     pub last_batch: Option<i64>,
     pub oldest_open: Option<i64>,
     pub last_digest: Option<i64>,
+    /// Last call of get_pending_articles (also when nothing was pending).
+    pub last_pending_call: Option<i64>,
 }
 
 async fn insert_digest(

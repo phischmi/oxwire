@@ -16,7 +16,10 @@ use crate::{app::AppState, db, util::ct_eq};
 pub fn bearer(req: &Request) -> Option<&str> {
     let v = req.headers().get(header::AUTHORIZATION)?.to_str().ok()?;
     let (scheme, token) = v.split_once(' ')?;
-    scheme.eq_ignore_ascii_case("bearer").then(|| token.trim()).filter(|t| !t.is_empty())
+    scheme
+        .eq_ignore_ascii_case("bearer")
+        .then(|| token.trim())
+        .filter(|t| !t.is_empty())
 }
 
 /// Middleware protecting `/mcp`.
@@ -25,7 +28,12 @@ pub async fn require_bearer(State(state): State<AppState>, req: Request, next: N
     let valid = match token.as_deref() {
         None => false,
         Some(t) => {
-            if state.cfg.mcp_static_token.as_deref().is_some_and(|s| ct_eq(s, t)) {
+            if state
+                .cfg
+                .mcp_static_token
+                .as_deref()
+                .is_some_and(|s| ct_eq(s, t))
+            {
                 true
             } else {
                 match db::oauth::validate_access(&state.db, t).await {
@@ -45,14 +53,20 @@ pub async fn require_bearer(State(state): State<AppState>, req: Request, next: N
 }
 
 fn unauthorized(state: &AppState, had_token: bool) -> Response {
-    let metadata = format!("{}/.well-known/oauth-protected-resource/mcp", state.cfg.base());
+    let metadata = format!(
+        "{}/.well-known/oauth-protected-resource/mcp",
+        state.cfg.base()
+    );
     let challenge = if had_token {
         format!(
             "Bearer resource_metadata=\"{metadata}\", error=\"invalid_token\", \
              error_description=\"The access token is invalid or expired\""
         )
     } else {
-        format!("Bearer resource_metadata=\"{metadata}\", scope=\"{}\"", oauth::SCOPE)
+        format!(
+            "Bearer resource_metadata=\"{metadata}\", scope=\"{}\"",
+            oauth::SCOPE
+        )
     };
     let mut resp = (
         StatusCode::UNAUTHORIZED,

@@ -10,7 +10,10 @@ pub mod parse;
 use std::{sync::Arc, time::Duration};
 
 use anyhow::Result;
-use tokio::{sync::{Notify, Semaphore}, task::JoinSet};
+use tokio::{
+    sync::{Notify, Semaphore},
+    task::JoinSet,
+};
 use tokio_util::sync::CancellationToken;
 use tracing::{debug, info, warn};
 
@@ -38,7 +41,12 @@ pub struct PollResult {
 impl Poller {
     pub fn new(db: Db, cfg: Arc<Config>) -> Result<Self> {
         let client = fetch::build_client(&cfg.user_agent, cfg.feed_timeout)?;
-        Ok(Self { db, cfg, client, wake: Arc::new(Notify::new()) })
+        Ok(Self {
+            db,
+            cfg,
+            client,
+            wake: Arc::new(Notify::new()),
+        })
     }
 
     /// Ask the loop to run a tick now (e.g. after adding a feed).
@@ -108,9 +116,18 @@ impl Poller {
 
     async fn poll_feed_inner(&self, feed: &Feed, auto_ack_days: i64) -> Result<PollResult> {
         let outcome = fetch::fetch(&self.client, feed).await?;
-        let fetch::FetchOutcome::Body { bytes, etag, last_modified, final_url } = outcome else {
+        let fetch::FetchOutcome::Body {
+            bytes,
+            etag,
+            last_modified,
+            final_url,
+        } = outcome
+        else {
             db::feeds::record_not_modified(&self.db, feed.id).await?;
-            return Ok(PollResult { new_articles: 0, not_modified: true });
+            return Ok(PollResult {
+                new_articles: 0,
+                not_modified: true,
+            });
         };
 
         let now = db::now();
@@ -128,7 +145,10 @@ impl Poller {
         if new > 0 {
             debug!(feed_id = feed.id, new, "stored new articles");
         }
-        Ok(PollResult { new_articles: new, not_modified: false })
+        Ok(PollResult {
+            new_articles: new,
+            not_modified: false,
+        })
     }
 }
 
@@ -148,9 +168,11 @@ pub async fn store_entries(
     let mut new = 0;
     for a in entries {
         let status = match a.published_at {
-            Some(p) if p < cutoff => {
-                InitialStatus::Acked(if first_import { "initial_import" } else { "auto_expired" })
-            }
+            Some(p) if p < cutoff => InitialStatus::Acked(if first_import {
+                "initial_import"
+            } else {
+                "auto_expired"
+            }),
             _ => InitialStatus::Open,
         };
         if db::articles::insert(&mut tx, feed.id, a, status).await? {

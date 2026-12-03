@@ -39,10 +39,15 @@ pub struct Config {
     pub access_token_ttl: Duration,
     pub refresh_token_ttl: Duration,
     pub log_json: bool,
+    /// Time zone for displaying timestamps in the UI.
+    pub timezone: chrono_tz::Tz,
 }
 
 fn var(name: &str) -> Option<String> {
-    env::var(name).ok().map(|v| v.trim().to_string()).filter(|v| !v.is_empty())
+    env::var(name)
+        .ok()
+        .map(|v| v.trim().to_string())
+        .filter(|v| !v.is_empty())
 }
 
 fn parse_var<T: std::str::FromStr>(name: &str, default: T) -> Result<T>
@@ -70,12 +75,11 @@ impl Config {
     pub fn from_env() -> Result<Self> {
         let bind: SocketAddr = parse_var("OXWIRE_BIND", "0.0.0.0:8080".parse().unwrap())?;
         let data_dir = PathBuf::from(var("OXWIRE_DATA_DIR").unwrap_or_else(|| "/data".into()));
-        let database_url = var("OXWIRE_DATABASE_URL").unwrap_or_else(|| {
-            format!("sqlite://{}", data_dir.join("oxwire.db").display())
-        });
+        let database_url = var("OXWIRE_DATABASE_URL")
+            .unwrap_or_else(|| format!("sqlite://{}", data_dir.join("oxwire.db").display()));
 
-        let public_raw = var("OXWIRE_PUBLIC_URL")
-            .unwrap_or_else(|| format!("http://localhost:{}", bind.port()));
+        let public_raw =
+            var("OXWIRE_PUBLIC_URL").unwrap_or_else(|| format!("http://localhost:{}", bind.port()));
         let public_url = Url::parse(public_raw.trim_end_matches('/'))
             .with_context(|| format!("OXWIRE_PUBLIC_URL is not a valid URL: {public_raw}"))?;
         if public_url.path() != "/" {
@@ -123,7 +127,10 @@ impl Config {
             feed_timeout: Duration::from_secs(parse_var("OXWIRE_FEED_TIMEOUT_SECS", 20)?),
             fetch_concurrency: parse_var("OXWIRE_FETCH_CONCURRENCY", 4usize)?.max(1),
             user_agent: var("OXWIRE_USER_AGENT").unwrap_or_else(|| {
-                format!("oxwire/{} (+self-hosted feed aggregator)", env!("CARGO_PKG_VERSION"))
+                format!(
+                    "oxwire/{} (+self-hosted feed aggregator)",
+                    env!("CARGO_PKG_VERSION")
+                )
             }),
             mcp_static_token,
             digest_feed_token,
@@ -134,6 +141,12 @@ impl Config {
                 parse_var::<u64>("OXWIRE_REFRESH_TOKEN_TTL_DAYS", 180)? * 86_400,
             ),
             log_json: var("OXWIRE_LOG_FORMAT").as_deref() != Some("pretty"),
+            timezone: match var("OXWIRE_TIMEZONE").or_else(|| var("TZ")) {
+                None => chrono_tz::Europe::Berlin,
+                Some(tz) => tz
+                    .parse()
+                    .map_err(|_| anyhow::anyhow!("unknown time zone in OXWIRE_TIMEZONE: {tz}"))?,
+            },
         })
     }
 
@@ -162,6 +175,7 @@ impl Config {
             access_token_ttl: Duration::from_secs(3600),
             refresh_token_ttl: Duration::from_secs(180 * 86_400),
             log_json: false,
+            timezone: chrono_tz::Europe::Berlin,
         }
     }
 
@@ -177,7 +191,11 @@ impl Config {
 
     /// Host values accepted by the MCP transport's DNS-rebinding protection.
     pub fn mcp_allowed_hosts(&self) -> Vec<String> {
-        let mut hosts = vec!["localhost".to_string(), "127.0.0.1".to_string(), "::1".to_string()];
+        let mut hosts = vec![
+            "localhost".to_string(),
+            "127.0.0.1".to_string(),
+            "::1".to_string(),
+        ];
         if let Some(h) = self.public_url.host_str() {
             hosts.push(h.to_string());
             if let Some(p) = self.public_url.port() {

@@ -12,6 +12,8 @@ askama = "0.16"
 axum = { version = "0.8", features = ["multipart", "macros"] }
 base64 = "0.22"
 chrono = { version = "0.4", features = ["serde"] }
+chrono-tz = "0.10"
+pulldown-cmark = { version = "0.13", default-features = false, features = ["html"] }
 feed-rs = "3.1"
 html-escape = "0.2"
 quick-xml = "0.42"

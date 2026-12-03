@@ -28,7 +28,10 @@ impl IntoResponse for AppError {
             AppError::BadRequest(m) => (StatusCode::BAD_REQUEST, m.clone()),
             AppError::Internal(e) => {
                 tracing::error!(error = ?e, "request failed");
-                (StatusCode::INTERNAL_SERVER_ERROR, "Interner Fehler".to_string())
+                (
+                    StatusCode::INTERNAL_SERVER_ERROR,
+                    "Interner Fehler".to_string(),
+                )
             }
         };
         let body = format!(

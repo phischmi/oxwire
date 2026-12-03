@@ -23,7 +23,9 @@ struct Mock {
 }
 
 fn rss(items: usize, now: chrono::DateTime<chrono::Utc>) -> String {
-    let mut s = String::from(r#"<?xml version="1.0"?><rss version="2.0"><channel><title>Mock</title><link>https://mock.example/</link>"#);
+    let mut s = String::from(
+        r#"<?xml version="1.0"?><rss version="2.0"><channel><title>Mock</title><link>https://mock.example/</link>"#,
+    );
     // One very old item: must be auto-acked on first import.
     s.push_str(r#"<item><title>Uralt</title><guid>old-1</guid><pubDate>Mon, 01 Jan 2024 00:00:00 GMT</pubDate></item>"#);
     for i in 0..items {
@@ -40,11 +42,19 @@ fn rss(items: usize, now: chrono::DateTime<chrono::Utc>) -> String {
 async fn feed(State(m): State<Mock>, headers: HeaderMap) -> impl IntoResponse {
     m.hits.fetch_add(1, Ordering::SeqCst);
     if m.mode.load(Ordering::SeqCst) == 1 {
-        return (StatusCode::INTERNAL_SERVER_ERROR, HeaderMap::new(), String::new());
+        return (
+            StatusCode::INTERNAL_SERVER_ERROR,
+            HeaderMap::new(),
+            String::new(),
+        );
     }
     let items = m.items.load(Ordering::SeqCst);
     let etag = format!("\"v{items}\"");
-    if headers.get(header::IF_NONE_MATCH).and_then(|v| v.to_str().ok()) == Some(etag.as_str()) {
+    if headers
+        .get(header::IF_NONE_MATCH)
+        .and_then(|v| v.to_str().ok())
+        == Some(etag.as_str())
+    {
         return (StatusCode::NOT_MODIFIED, HeaderMap::new(), String::new());
     }
     let mut h = HeaderMap::new();
@@ -125,9 +135,13 @@ async fn search_finds_articles() {
     let feed_id = common::add_feed(&t.db, "https://example.com/feed").await;
     common::add_articles(&t.db, feed_id, "Bundesregierung", 2).await;
     common::add_articles(&t.db, feed_id, "Fußball", 1).await;
-    let hits = db::articles::search(&t.db, "bundesreg", 0, 10).await.unwrap();
+    let hits = db::articles::search(&t.db, "bundesreg", 0, 10)
+        .await
+        .unwrap();
     assert_eq!(hits.len(), 2);
-    let hits = db::articles::search(&t.db, "fussball OR \"", 0, 10).await.unwrap();
+    let hits = db::articles::search(&t.db, "fussball OR \"", 0, 10)
+        .await
+        .unwrap();
     assert!(hits.is_empty(), "quoted terms are ANDed, no syntax error");
     let hits = db::articles::search(&t.db, "Fußball", 0, 10).await.unwrap();
     assert_eq!(hits.len(), 1);

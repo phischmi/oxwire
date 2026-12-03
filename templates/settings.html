@@ -1,0 +1,75 @@
+{% extends "base.html" %}
+{% block content %}
+<div class="page-head"><h1>Einstellungen</h1></div>
+{% include "_flash.html" %}
+
+<div class="card">
+  <h2>Abruf &amp; Digest</h2>
+  <form method="post" action="/settings">
+    <div class="form-grid">
+      {% for s in settings %}
+      <div>
+        <label for="{{ s.key }}">{{ s.label }}</label>
+        <input id="{{ s.key }}" name="{{ s.key }}" type="number" min="{{ s.min }}" max="{{ s.max }}" value="{{ s.value }}">
+        <div class="hint">{{ s.hint }} Standard: {{ s.default }} (leer lassen = Standard).</div>
+      </div>
+      {% endfor %}
+    </div>
+    <div class="form-actions"><button class="primary" type="submit">Speichern</button></div>
+  </form>
+</div>
+
+<div class="card">
+  <h2>MCP-Connector</h2>
+  <p>Server-URL für claude.ai (Einstellungen → Connectors → Eigenen Connector hinzufügen):</p>
+  <p><code class="mono break big">{{ mcp_url }}</code></p>
+  <p class="muted small">Authentifizierung per OAuth: Beim Verbinden öffnet sich die Freigabeseite von oxwire (hinter deinem Basic-Auth).
+    {% if static_token %}Zusätzlich ist ein statisches Token (<span class="mono">OXWIRE_MCP_TOKEN</span>) aktiv.{% endif %}</p>
+
+  <h3 class="mt">Verbundene Clients</h3>
+  {% if clients.is_empty() %}
+    <p class="muted">Noch kein Client verbunden.</p>
+  {% else %}
+  <div class="table-wrap">
+    <table>
+      <thead><tr><th>Client</th><th class="hide-sm">Verbunden seit</th><th>Zuletzt aktiv</th><th></th></tr></thead>
+      <tbody>
+      {% for c in clients %}
+      <tr>
+        <td><strong>{{ c.name }}</strong> <span class="badge">{{ c.kind }}</span><div class="muted small mono break">{{ c.client_id }}</div></td>
+        <td class="hide-sm nowrap small">{{ c.connected }}</td>
+        <td class="nowrap small">{{ c.last_used }}</td>
+        <td class="actions">
+          <form method="post" action="/settings/clients/revoke" hx-post="/settings/clients/revoke" hx-target="closest tr" hx-swap="outerHTML"
+                hx-confirm="Client „{{ c.name }}“ trennen? Geplante Läufe schlagen danach fehl, bis du neu verbindest.">
+            <input type="hidden" name="client_id" value="{{ c.client_id }}">
+            <button class="sm danger" type="submit">Trennen</button>
+          </form>
+        </td>
+      </tr>
+      {% endfor %}
+      </tbody>
+    </table>
+  </div>
+  {% endif %}
+</div>
+
+<div class="card">
+  <h2>Atom-Feed der Digests</h2>
+  {% if let Some(u) = atom_url %}
+    <p>Abonniere deine archivierten Digests in einem Feed-Reader:</p>
+    <p><code class="mono break">{{ u }}</code></p>
+    <p class="hint">Die URL enthält ein Geheimnis – nicht weitergeben. Ändern über <span class="mono">OXWIRE_DIGEST_FEED_TOKEN</span>.</p>
+  {% else %}
+    <p class="muted">Deaktiviert. Setze <span class="mono">OXWIRE_DIGEST_FEED_TOKEN</span> (mind. 16 Zeichen), um ihn zu aktivieren.</p>
+  {% endif %}
+</div>
+
+<div class="card danger">
+  <h2>Wartung</h2>
+  <p class="small">Alle {{ open }} offenen Artikel als erledigt markieren, z.&nbsp;B. nach einem langen Ausfall, wenn du keinen Nachhol-Digest möchtest.</p>
+  <form method="post" action="/settings/ack-all" hx-post="/settings/ack-all" hx-confirm="Wirklich alle {{ open }} offenen Artikel quittieren?" hx-target="body">
+    <button class="danger" type="submit" {% if open == 0 %}disabled{% endif %}>Alle offenen quittieren</button>
+  </form>
+</div>
+{% endblock %}

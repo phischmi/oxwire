@@ -59,9 +59,11 @@ pub async fn insert(
 }
 
 pub async fn count_open(db: &Db) -> Result<i64> {
-    Ok(sqlx::query_scalar("SELECT count(*) FROM articles WHERE status = 'open'")
-        .fetch_one(db)
-        .await?)
+    Ok(
+        sqlx::query_scalar("SELECT count(*) FROM articles WHERE status = 'open'")
+            .fetch_one(db)
+            .await?,
+    )
 }
 
 /// Article as shown in the UI.
@@ -79,7 +81,12 @@ pub struct ArticleRow {
     pub ack_reason: Option<String>,
 }
 
-pub async fn recent(db: &Db, feed_id: Option<i64>, status: Option<&str>, limit: i64) -> Result<Vec<ArticleRow>> {
+pub async fn recent(
+    db: &Db,
+    feed_id: Option<i64>,
+    status: Option<&str>,
+    limit: i64,
+) -> Result<Vec<ArticleRow>> {
     Ok(sqlx::query_as::<_, ArticleRow>(
         "SELECT a.id, a.feed_id,
                 coalesce(nullif(f.custom_title, ''), nullif(f.title, ''), f.url) AS feed_name,
@@ -111,7 +118,9 @@ pub struct SearchHit {
 /// all terms required.
 pub fn fts_query(input: &str) -> Option<String> {
     let terms: Vec<String> = input
-        .split(|c: char| c.is_whitespace() || matches!(c, '"' | '(' | ')' | ':' | '^' | '*' | '+' | '-'))
+        .split(|c: char| {
+            c.is_whitespace() || matches!(c, '"' | '(' | ')' | ':' | '^' | '*' | '+' | '-')
+        })
         .map(str::trim)
         .filter(|t| !t.is_empty())
         .take(12)

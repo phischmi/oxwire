@@ -17,7 +17,7 @@
       <tr><th>Client</th><td class="break mono">{{ client_id }}</td></tr>
       <tr><th>Weiterleitung an</th><td class="mono">{{ redirect_host }}</td></tr>
     </table>
-    <form method="post" action="/oauth/authorize" class="form-actions" style="margin-top:1rem">
+    <form method="post" action="/oauth/authorize" class="form-actions mt">
       <input type="hidden" name="nonce" value="{{ nonce }}">
       <button class="primary" type="submit" name="decision" value="allow">Erlauben</button>
       <button type="submit" name="decision" value="deny">Ablehnen</button>

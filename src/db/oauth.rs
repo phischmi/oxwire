@@ -177,11 +177,13 @@ pub async fn mark_rotated(db: &Db, token: &str) -> Result<()> {
 
 /// Revoke all tokens of a client and remove the client.
 pub async fn revoke_client(db: &Db, client_id: &str) -> Result<()> {
-    sqlx::query("UPDATE oauth_tokens SET revoked_at = ? WHERE client_id = ? AND revoked_at IS NULL")
-        .bind(now())
-        .bind(client_id)
-        .execute(db)
-        .await?;
+    sqlx::query(
+        "UPDATE oauth_tokens SET revoked_at = ? WHERE client_id = ? AND revoked_at IS NULL",
+    )
+    .bind(now())
+    .bind(client_id)
+    .execute(db)
+    .await?;
     sqlx::query("DELETE FROM oauth_clients WHERE client_id = ?")
         .bind(client_id)
         .execute(db)
@@ -219,7 +221,10 @@ pub async fn connected_clients(db: &Db) -> Result<Vec<ClientUsage>> {
 /// Remove expired codes/tokens and clients that never obtained a token.
 pub async fn prune(db: &Db) -> Result<()> {
     let t = now();
-    sqlx::query("DELETE FROM oauth_codes WHERE expires_at < ?").bind(t).execute(db).await?;
+    sqlx::query("DELETE FROM oauth_codes WHERE expires_at < ?")
+        .bind(t)
+        .execute(db)
+        .await?;
     sqlx::query(
         "DELETE FROM oauth_tokens WHERE expires_at < ?1
             OR (revoked_at IS NOT NULL AND revoked_at < ?1 - 86400)

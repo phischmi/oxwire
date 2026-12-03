@@ -55,9 +55,33 @@ pub fn html_to_text(html: &str) -> String {
 fn is_block(name: &str) -> bool {
     matches!(
         name,
-        "p" | "br" | "div" | "li" | "ul" | "ol" | "tr" | "td" | "th" | "table" | "h1" | "h2"
-            | "h3" | "h4" | "h5" | "h6" | "blockquote" | "pre" | "section" | "article" | "header"
-            | "footer" | "figure" | "figcaption" | "hr" | "img" | "dd" | "dt"
+        "p" | "br"
+            | "div"
+            | "li"
+            | "ul"
+            | "ol"
+            | "tr"
+            | "td"
+            | "th"
+            | "table"
+            | "h1"
+            | "h2"
+            | "h3"
+            | "h4"
+            | "h5"
+            | "h6"
+            | "blockquote"
+            | "pre"
+            | "section"
+            | "article"
+            | "header"
+            | "footer"
+            | "figure"
+            | "figcaption"
+            | "hr"
+            | "img"
+            | "dd"
+            | "dt"
     )
 }
 
@@ -89,7 +113,10 @@ pub fn truncate(s: &str, max: usize) -> String {
         Some(i) if i > cut.len() * 2 / 3 => &cut[..i],
         _ => cut.as_str(),
     };
-    format!("{}…", trimmed.trim_end_matches(|c: char| c.is_whitespace() || c == ',' || c == ';'))
+    format!(
+        "{}…",
+        trimmed.trim_end_matches(|c: char| c.is_whitespace() || c == ',' || c == ';')
+    )
 }
 
 const TRACKING_PARAMS: &[&str] = &[
@@ -164,7 +191,10 @@ mod tests {
             normalize_url("HTTP://Example.COM:80/a/b/?utm_source=x&id=3#frag"),
             "https://example.com/a/b/?id=3"
         );
-        assert_eq!(normalize_url("https://example.com/a/b/"), "https://example.com/a/b");
+        assert_eq!(
+            normalize_url("https://example.com/a/b/"),
+            "https://example.com/a/b"
+        );
         assert_eq!(normalize_url("https://example.com/"), "https://example.com");
         assert_eq!(
             normalize_url("https://example.com/x?fbclid=abc"),

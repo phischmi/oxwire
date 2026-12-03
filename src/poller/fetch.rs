@@ -55,7 +55,10 @@ pub async fn fetch(client: &reqwest::Client, feed: &Feed) -> Result<FetchOutcome
     let etag = header_str(header::ETAG);
     let last_modified = header_str(header::LAST_MODIFIED);
     let final_url = resp.url().to_string();
-    if resp.content_length().is_some_and(|l| l as usize > MAX_BODY_BYTES) {
+    if resp
+        .content_length()
+        .is_some_and(|l| l as usize > MAX_BODY_BYTES)
+    {
         bail!("feed too large (> {} MiB)", MAX_BODY_BYTES / 1024 / 1024);
     }
     let mut bytes = Vec::new();
@@ -65,5 +68,10 @@ pub async fn fetch(client: &reqwest::Client, feed: &Feed) -> Result<FetchOutcome
         }
         bytes.extend_from_slice(&chunk);
     }
-    Ok(FetchOutcome::Body { bytes, etag, last_modified, final_url })
+    Ok(FetchOutcome::Body {
+        bytes,
+        etag,
+        last_modified,
+        final_url,
+    })
 }

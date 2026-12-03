@@ -1,0 +1,38 @@
+{% extends "base.html" %}
+{% block content %}
+<div class="page-head"><h1>Artikel</h1><span class="muted">{{ open_total }} offen</span></div>
+
+<div class="card">
+  <form method="get" action="/articles" class="form-grid">
+    <div><label for="q">Suche</label><input id="q" name="q" type="search" value="{{ q }}" placeholder="Volltext in Titel und Teaser"></div>
+    <div><label for="status">Status</label>
+      <select id="status" name="status">
+        <option value="open" {% if status == "open" %}selected{% endif %}>offen</option>
+        <option value="acked" {% if status == "acked" %}selected{% endif %}>quittiert</option>
+        <option value="all" {% if status == "all" %}selected{% endif %}>alle</option>
+      </select></div>
+    <div><label for="feed">Feed</label>
+      <select id="feed" name="feed">
+        <option value="">alle Feeds</option>
+        {% for (id, name) in feeds %}<option value="{{ id }}" {% if self.feed_selected(id) %}selected{% endif %}>{{ name }}</option>{% endfor %}
+      </select></div>
+    <div class="align-end"><button type="submit">Anzeigen</button></div>
+  </form>
+  {% if !q.is_empty() %}<p class="hint">Suche ignoriert Status- und Feed-Filter.</p>{% endif %}
+</div>
+
+<div class="card">
+  {% if articles.is_empty() %}<p class="muted">Keine Artikel gefunden.</p>{% else %}
+  <ul class="list">
+    {% for a in articles %}
+    <li>
+      <div class="article-title">{% if let Some(u) = a.url %}<a href="{{ u }}" target="_blank" rel="noopener noreferrer">{{ a.title }}</a>{% else %}{{ a.title }}{% endif %}
+        {% if a.status == "open" %}<span class="badge accent">offen</span>{% else if !a.reason.is_empty() %}<span class="badge">{{ a.reason }}</span>{% else %}<span class="badge">quittiert</span>{% endif %}</div>
+      <div class="article-meta">{{ a.feed }} · <span title="{{ a.when_abs }}">{{ a.when }}</span></div>
+      {% if !a.summary.is_empty() %}<div class="article-summary">{{ a.summary }}</div>{% endif %}
+    </li>
+    {% endfor %}
+  </ul>
+  {% endif %}
+</div>
+{% endblock %}

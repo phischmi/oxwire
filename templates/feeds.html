@@ -1,0 +1,65 @@
+{% extends "base.html" %}
+{% block content %}
+<div class="page-head">
+  <h1>Feeds</h1>
+  <a class="btn" href="/feeds/export.opml">OPML exportieren</a>
+</div>
+{% include "_flash.html" %}
+
+<div class="card">
+  <h2>Feed hinzufügen</h2>
+  <form method="post" action="/feeds">
+    <div class="form-grid">
+      <div>
+        <label for="url">Feed-URL</label>
+        <input id="url" name="url" type="url" required placeholder="https://example.com/feed.xml">
+      </div>
+      <div>
+        <label for="custom_title">Name <span class="hint">(optional)</span></label>
+        <input id="custom_title" name="custom_title" type="text" placeholder="aus dem Feed übernehmen">
+      </div>
+      <div>
+        <label for="topic_id">Standardthema <span class="hint">(nur Hinweis für die KI)</span></label>
+        <select id="topic_id" name="topic_id">
+          <option value="">– keins –</option>
+          {% for t in topics %}<option value="{{ t.id }}">{{ t.name }}</option>{% endfor %}
+        </select>
+      </div>
+    </div>
+    <div class="form-actions"><button class="primary" type="submit">Hinzufügen und abrufen</button></div>
+  </form>
+</div>
+
+<div class="card">
+  {% if feeds.is_empty() %}
+    <p class="muted">Noch keine Feeds. Füge oben einen hinzu oder importiere eine OPML-Datei.</p>
+  {% else %}
+  <div class="table-wrap">
+    <table>
+      <thead><tr><th>Feed</th><th class="hide-sm">Standardthema</th><th>Status</th><th class="hide-sm">Offen / gesamt</th><th></th></tr></thead>
+      <tbody>
+        {% for f in feeds %}{% include "feed_row.html" %}{% endfor %}
+      </tbody>
+    </table>
+  </div>
+  {% endif %}
+</div>
+
+<div class="card">
+  <h2>OPML importieren</h2>
+  <form method="post" action="/feeds/import" enctype="multipart/form-data">
+    <div class="form-row">
+      <label for="file">OPML-Datei</label>
+      <input id="file" name="file" type="file" accept=".opml,.xml,text/xml,text/x-opml,application/xml">
+    </div>
+    <details class="form-row">
+      <summary>… oder OPML-Text einfügen</summary>
+      <textarea name="text" placeholder="&lt;opml&gt;…&lt;/opml&gt;"></textarea>
+    </details>
+    <label class="check"><input type="checkbox" name="create_topics" value="1">
+      Fehlende Themen aus OPML-Ordnern anlegen</label>
+    <p class="hint">Ordnernamen, die einem vorhandenen Thema entsprechen, werden als Standardthema übernommen. Bereits vorhandene Feeds werden übersprungen.</p>
+    <div class="form-actions"><button type="submit">Importieren</button></div>
+  </form>
+</div>
+{% endblock %}

@@ -1,6 +1,7 @@
 //! SQLite access layer. Plain SQL with runtime-checked queries.
 
 pub mod articles;
+pub mod digests;
 pub mod feeds;
 pub mod oauth;
 pub mod settings;
