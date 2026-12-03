@@ -15,6 +15,8 @@ pub struct SettingDefaults {
     pub teaser_chars: i64,
     pub retention_days: i64,
     pub stale_ack_hours: i64,
+    /// 1 = articles read in the UI or a reader app are left out of digests.
+    pub skip_read: i64,
 }
 
 #[derive(Debug, Clone)]
@@ -93,6 +95,7 @@ impl Config {
             teaser_chars: parse_var("OXWIRE_TEASER_CHARS", 500)?,
             retention_days: parse_var("OXWIRE_RETENTION_DAYS", 90)?,
             stale_ack_hours: parse_var("OXWIRE_STALE_ACK_HOURS", 10)?,
+            skip_read: i64::from(parse_var("OXWIRE_DIGEST_SKIP_READ", true)?),
         };
 
         let mcp_static_token = var("OXWIRE_MCP_TOKEN");
@@ -164,6 +167,7 @@ impl Config {
                 teaser_chars: 500,
                 retention_days: 90,
                 stale_ack_hours: 10,
+                skip_read: 1,
             },
             feed_timeout: Duration::from_secs(5),
             fetch_concurrency: 2,

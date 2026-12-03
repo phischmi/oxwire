@@ -6,6 +6,7 @@ pub mod config;
 pub mod db;
 pub mod digest;
 pub mod error;
+pub mod greader;
 pub mod mcp;
 pub mod opml;
 pub mod poller;

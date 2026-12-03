@@ -3,27 +3,26 @@
 <div class="narrow">
   {% if let Some(err) = error %}
   <div class="card danger">
-    <h1>Verbindung nicht möglich</h1>
+    <h1>{{ t.consent_failed }}</h1>
     <p>{{ err }}</p>
-    <p class="muted small">Starte die Verbindung im Client (z.&nbsp;B. claude.ai → Connector) erneut.</p>
+    <p class="muted small">{{ t.consent_retry }}</p>
   </div>
   {% else %}
   <div class="card">
-    <h1>Zugriff erlauben?</h1>
-    <p><strong>{{ client_name }}</strong> möchte auf deinen oxwire-MCP-Server zugreifen.</p>
-    <p class="muted small">Der Client kann danach offene Artikel lesen, Batches quittieren, Digests archivieren und Artikel durchsuchen.
-      Feeds und Einstellungen kann er nicht ändern.</p>
+    <h1>{{ t.consent_title }}</h1>
+    <p><strong>{{ client_name }}</strong> {{ t.consent_wants }}</p>
+    <p class="muted small">{{ t.consent_scope }}</p>
     <table class="small">
       <tr><th>Client</th><td class="break mono">{{ client_id }}</td></tr>
-      <tr><th>Weiterleitung an</th><td class="mono">{{ redirect_host }}</td></tr>
+      <tr><th>{{ t.consent_redirect }}</th><td class="mono">{{ redirect_host }}</td></tr>
     </table>
     <form method="post" action="/oauth/authorize" class="form-actions mt">
       <input type="hidden" name="nonce" value="{{ nonce }}">
-      <button class="primary" type="submit" name="decision" value="allow">Erlauben</button>
-      <button type="submit" name="decision" value="deny">Ablehnen</button>
+      <button class="primary" type="submit" name="decision" value="allow">{{ t.allow }}</button>
+      <button type="submit" name="decision" value="deny">{{ t.deny }}</button>
     </form>
   </div>
-  <p class="muted small">Verbundene Clients kannst du jederzeit unter <a href="/settings">Einstellungen</a> trennen.</p>
+  <p class="muted small">{{ t.consent_revoke_hint }} <a href="/settings">{{ t.nav_settings }}</a>.</p>
   {% endif %}
 </div>
 {% endblock %}

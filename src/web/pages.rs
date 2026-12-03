@@ -10,18 +10,23 @@ use axum::{
 };
 use serde::Deserialize;
 
-use super::views::{self, ago, datetime, opt_ago, opt_datetime};
+use super::{
+    i18n::{self, Lang, referer_path},
+    tr::Tr,
+    views,
+};
 use crate::{
     app::AppState,
-    db::{self, feeds::FeedOverview, topics::Topic},
+    db::{self, articles::ArticleRow, feeds::FeedOverview, topics::Topic},
     error::{AppError, AppResult},
     opml,
-    util::ct_eq,
+    util::{ct_eq, random_token},
 };
 
 pub fn routes() -> Router<AppState> {
     Router::new()
         .route("/", get(dashboard))
+        .route("/lang/{code}", get(i18n::switch))
         .route("/poll-all", post(poll_all))
         .route("/feeds", get(feeds_page).post(feed_add))
         .route("/feeds/import", post(feeds_import))
@@ -33,10 +38,15 @@ pub fn routes() -> Router<AppState> {
         .route("/topics/{id}", post(topic_update))
         .route("/topics/{id}/delete", post(topic_delete))
         .route("/articles", get(articles_page))
+        .route("/articles/mark-all-read", post(articles_mark_all_read))
+        .route("/articles/{id}", get(article_page))
+        .route("/articles/{id}/read", post(article_set_read))
+        .route("/articles/{id}/star", post(article_set_star))
         .route("/digests", get(digests_page))
         .route("/digests/{id}", get(digest_page))
         .route("/digests/{id}/delete", post(digest_delete))
         .route("/settings", get(settings_page).post(settings_save))
+        .route("/settings/reader", post(settings_reader))
         .route("/settings/clients/revoke", post(client_revoke))
         .route("/settings/ack-all", post(ack_all))
 }
@@ -71,7 +81,17 @@ fn redirect_msg(path: &str, kind: &str, msg: &str) -> Response {
     let q: String = url::form_urlencoded::Serializer::new(String::new())
         .append_pair(kind, msg)
         .finish();
-    Redirect::to(&format!("{path}?{q}")).into_response()
+    let sep = if path.contains('?') { '&' } else { '?' };
+    Redirect::to(&format!("{path}{sep}{q}")).into_response()
+}
+
+/// Local path to return to: explicit form value, else the Referer, else `fallback`.
+fn back_path(explicit: Option<&str>, h: &HeaderMap, fallback: &str) -> String {
+    explicit
+        .map(str::to_string)
+        .or_else(|| referer_path(h))
+        .filter(|p| p.starts_with('/') && !p.starts_with("//") && !p.contains('\\'))
+        .unwrap_or_else(|| fallback.to_string())
 }
 
 /// Parse an optional numeric form field ("" → None).
@@ -79,10 +99,16 @@ fn opt_id(s: &Option<String>) -> Option<i64> {
     s.as_deref().and_then(|v| v.trim().parse().ok())
 }
 
-fn valid_feed_url(raw: &str) -> Result<String, String> {
-    let u = url::Url::parse(raw.trim()).map_err(|_| "Ungültige URL.".to_string())?;
+fn valid_feed_url(raw: &str, lang: Lang) -> Result<String, String> {
+    let u = url::Url::parse(raw.trim())
+        .map_err(|_| lang.pick("Ungültige URL.", "Invalid URL.").to_string())?;
     if !matches!(u.scheme(), "http" | "https") {
-        return Err("Nur http- und https-Feeds werden unterstützt.".into());
+        return Err(lang
+            .pick(
+                "Nur http- und https-Feeds werden unterstützt.",
+                "Only http and https feeds are supported.",
+            )
+            .into());
     }
     Ok(u.to_string())
 }
@@ -102,70 +128,100 @@ pub struct FeedVm {
     pub last_fetched: String,
     pub last_success: String,
     pub open_count: i64,
+    pub unread_count: i64,
     pub article_count: i64,
+    pub delete_confirm: String,
 }
 
 impl FeedVm {
-    fn from_overview(o: FeedOverview, now: i64) -> Self {
+    fn from_overview(o: FeedOverview, now: i64, lang: Lang) -> Self {
         let f = o.feed;
+        let name = f.display_name().to_string();
         Self {
             id: f.id,
-            name: f.display_name().to_string(),
+            delete_confirm: match lang {
+                Lang::De => format!("Feed „{name}“ und alle seine Artikel löschen?"),
+                Lang::En => format!("Delete feed “{name}” and all its articles?"),
+            },
+            name,
             url: f.url.clone(),
             site_url: f.site_url.clone(),
             topic: o.topic_name,
             enabled: f.enabled,
             error_count: f.error_count,
             last_error: f.last_error.clone(),
-            last_fetched: opt_ago(f.last_fetched_at, now),
-            last_success: opt_ago(f.last_success_at, now),
+            last_fetched: lang.opt_ago(f.last_fetched_at, now),
+            last_success: lang.opt_ago(f.last_success_at, now),
             open_count: o.open_count,
+            unread_count: o.unread_count,
             article_count: o.article_count,
         }
     }
 }
 
-async fn feed_vm(s: &AppState, id: i64) -> AppResult<FeedVm> {
+async fn feed_vm(s: &AppState, id: i64, lang: Lang) -> AppResult<FeedVm> {
     let now = db::now();
     db::feeds::overview(&s.db)
         .await?
         .into_iter()
         .find(|o| o.feed.id == id)
-        .map(|o| FeedVm::from_overview(o, now))
+        .map(|o| FeedVm::from_overview(o, now, lang))
         .ok_or(AppError::NotFound)
 }
 
 pub struct ArticleVm {
+    pub id: i64,
+    pub feed_id: i64,
     pub title: String,
     pub url: Option<String>,
+    pub image: Option<String>,
     pub feed: String,
     pub summary: String,
     pub when: String,
     pub when_abs: String,
     pub status: String,
     pub reason: String,
+    pub read: bool,
+    pub starred: bool,
+}
+
+fn ack_reason(r: Option<&str>, lang: Lang) -> String {
+    match r {
+        Some("batch") => "Digest",
+        Some("auto_expired") => lang.pick("Auto-Quittierung", "auto-ack"),
+        Some("initial_import") => lang.pick("Erstimport", "initial import"),
+        Some("manual") => lang.pick("manuell quittiert", "acknowledged manually"),
+        _ => "",
+    }
+    .to_string()
 }
 
 impl ArticleVm {
-    fn from_row(a: db::articles::ArticleRow, now: i64) -> Self {
+    fn from_row(a: ArticleRow, now: i64, lang: Lang) -> Self {
         let ts = a.published_at.unwrap_or(a.first_seen_at);
         Self {
+            id: a.id,
+            feed_id: a.feed_id,
             title: a.title,
             url: a.url,
+            image: a.image_url,
             feed: a.feed_name,
-            summary: crate::text::truncate(&a.summary, 220),
-            when: ago(ts, now),
-            when_abs: datetime(ts),
+            summary: crate::text::truncate(&a.summary, 240),
+            when: lang.ago(ts, now),
+            when_abs: lang.datetime(ts),
+            reason: ack_reason(a.ack_reason.as_deref(), lang),
             status: a.status,
-            reason: match a.ack_reason.as_deref() {
-                Some("batch") => "Digest".into(),
-                Some("auto_expired") => "Auto-Ack".into(),
-                Some("initial_import") => "Erstimport".into(),
-                Some("manual") => "Manuell".into(),
-                _ => String::new(),
-            },
+            read: a.read_at.is_some(),
+            starred: a.starred_at.is_some(),
         }
     }
+}
+
+#[derive(Template)]
+#[template(path = "article_item.html")]
+struct ArticleItem {
+    t: &'static Tr,
+    a: ArticleVm,
 }
 
 // ---------------------------------------------------------------------------
@@ -174,32 +230,39 @@ impl ArticleVm {
 #[derive(Template)]
 #[template(path = "dashboard.html")]
 struct DashboardPage {
-    title: &'static str,
+    t: &'static Tr,
+    lang: Lang,
+    title: String,
     nav: &'static str,
     flash: Flash,
     open: i64,
+    unread: i64,
     oldest_open: String,
     ack_class: &'static str,
     ack_headline: String,
     ack_abs: String,
     last_pending_call: String,
-    stale_hours: i64,
+    stale_warning: String,
     feed_count: usize,
+    feeds_sub: String,
     failing: Vec<FeedVm>,
     recent: Vec<ArticleVm>,
     last_digest: Option<(i64, String, String)>,
-    poll_interval: i64,
 }
 
-async fn dashboard(State(s): State<AppState>, Query(flash): Query<Flash>) -> AppResult<Response> {
+async fn dashboard(
+    State(s): State<AppState>,
+    lang: Lang,
+    Query(flash): Query<Flash>,
+) -> AppResult<Response> {
     let now = db::now();
     let st = s.digest.status().await?;
     let settings = s.digest.settings().await?;
     let stale = settings.stale_ack_hours * 3600;
 
     let (ack_class, ack_headline) = match st.last_ack {
-        None if st.open == 0 => ("", "Noch keine".to_string()),
-        None => ("danger", "Noch nie".to_string()),
+        None if st.open == 0 => ("", lang.pick("Noch keine", "None yet").to_string()),
+        None => ("danger", lang.pick("Noch nie", "Never").to_string()),
         Some(t) => {
             let age = now - t;
             let class = if age < stale || st.open == 0 {
@@ -209,22 +272,29 @@ async fn dashboard(State(s): State<AppState>, Query(flash): Query<Flash>) -> App
             } else {
                 "danger"
             };
-            (class, ago(t, now))
+            (class, lang.ago(t, now))
         }
     };
 
     let overview = db::feeds::overview(&s.db).await?;
     let feed_count = overview.len();
-    let failing = overview
+    let failing: Vec<FeedVm> = overview
         .into_iter()
         .filter(|o| o.feed.error_count > 0 && o.feed.enabled)
-        .map(|o| FeedVm::from_overview(o, now))
+        .map(|o| FeedVm::from_overview(o, now, lang))
         .collect();
-    let recent = db::articles::recent(&s.db, None, Some("open"), 8)
-        .await?
-        .into_iter()
-        .map(|a| ArticleVm::from_row(a, now))
-        .collect();
+    let recent = db::articles::list(
+        &s.db,
+        &db::articles::ListFilter {
+            unread_only: true,
+            limit: 8,
+            ..Default::default()
+        },
+    )
+    .await?
+    .into_iter()
+    .map(|a| ArticleVm::from_row(a, now, lang))
+    .collect();
     let last_digest = db::digests::list(&s.db, 1, 0)
         .await?
         .into_iter()
@@ -232,42 +302,76 @@ async fn dashboard(State(s): State<AppState>, Query(flash): Query<Flash>) -> App
         .map(|d| {
             (
                 d.id,
-                ago(d.created_at, now),
+                lang.ago(d.created_at, now),
                 views::preview(&d.content, 280),
             )
         });
+    let iv = settings.poll_interval_min;
+    let feeds_sub = match (lang, failing.len()) {
+        (Lang::De, 0) => format!("alle ohne Fehler · alle {iv} Min."),
+        (Lang::De, n) => format!("{n} mit Fehlern · alle {iv} Min."),
+        (Lang::En, 0) => format!("all healthy · every {iv} min"),
+        (Lang::En, n) => format!("{n} failing · every {iv} min"),
+    };
+    let h = settings.stale_ack_hours;
 
     render(&DashboardPage {
-        title: "Dashboard",
+        t: lang.t(),
+        lang,
+        title: lang.t().nav_dashboard.into(),
         nav: "dashboard",
         flash,
         open: st.open,
-        oldest_open: st
-            .oldest_open
-            .map(|t| format!("ältester {}", ago(t, now)))
-            .unwrap_or_else(|| "alles erledigt".into()),
+        unread: db::articles::count_unread(&s.db).await?,
+        oldest_open: match (lang, st.oldest_open) {
+            (Lang::De, Some(t)) => format!("ältester {}", lang.ago(t, now)),
+            (Lang::En, Some(t)) => format!("oldest {}", lang.ago(t, now)),
+            (_, None) => lang.pick("alles erledigt", "nothing pending").into(),
+        },
         ack_class,
         ack_headline,
-        ack_abs: opt_datetime(st.last_ack),
-        last_pending_call: opt_ago(st.last_pending_call, now),
-        stale_hours: settings.stale_ack_hours,
+        ack_abs: lang.opt_datetime(st.last_ack),
+        last_pending_call: lang.opt_ago(st.last_pending_call, now),
+        stale_warning: match lang {
+            Lang::De => {
+                format!(
+                    "Seit über {h} Std. kein Digest quittiert – laufen die geplanten Läufe noch?"
+                )
+            }
+            Lang::En => {
+                format!(
+                    "No digest acknowledged for over {h} h – are the scheduled runs still working?"
+                )
+            }
+        },
         feed_count,
+        feeds_sub,
         failing,
         recent,
         last_digest,
-        poll_interval: settings.poll_interval_min,
     })
 }
 
-async fn poll_all(State(s): State<AppState>, headers: HeaderMap) -> AppResult<Response> {
+async fn poll_all(
+    State(s): State<AppState>,
+    lang: Lang,
+    headers: HeaderMap,
+) -> AppResult<Response> {
     sqlx::query("UPDATE feeds SET last_fetched_at = NULL WHERE enabled = 1")
         .execute(&s.db)
         .await?;
     s.poller.wake();
     if is_htmx(&headers) {
-        return Ok(Html("<span class=\"badge ok\">Abruf gestartet</span>").into_response());
+        return Ok(Html(format!(
+            "<span class=\"badge ok\">{}</span>",
+            lang.pick("Abruf gestartet", "Fetch started")
+        ))
+        .into_response());
     }
-    Ok(redirect_ok("/", "Abruf aller Feeds gestartet."))
+    Ok(redirect_ok(
+        "/",
+        lang.pick("Abruf aller Feeds gestartet.", "Fetching all feeds."),
+    ))
 }
 
 // ---------------------------------------------------------------------------
@@ -276,7 +380,9 @@ async fn poll_all(State(s): State<AppState>, headers: HeaderMap) -> AppResult<Re
 #[derive(Template)]
 #[template(path = "feeds.html")]
 struct FeedsPage {
-    title: &'static str,
+    t: &'static Tr,
+    lang: Lang,
+    title: String,
     nav: &'static str,
     flash: Flash,
     feeds: Vec<FeedVm>,
@@ -286,18 +392,25 @@ struct FeedsPage {
 #[derive(Template)]
 #[template(path = "feed_row.html")]
 struct FeedRow {
+    t: &'static Tr,
     f: FeedVm,
 }
 
-async fn feeds_page(State(s): State<AppState>, Query(flash): Query<Flash>) -> AppResult<Response> {
+async fn feeds_page(
+    State(s): State<AppState>,
+    lang: Lang,
+    Query(flash): Query<Flash>,
+) -> AppResult<Response> {
     let now = db::now();
     let feeds = db::feeds::overview(&s.db)
         .await?
         .into_iter()
-        .map(|o| FeedVm::from_overview(o, now))
+        .map(|o| FeedVm::from_overview(o, now, lang))
         .collect();
     render(&FeedsPage {
-        title: "Feeds",
+        t: lang.t(),
+        lang,
+        title: lang.t().nav_feeds.into(),
         nav: "feeds",
         flash,
         feeds,
@@ -316,8 +429,12 @@ struct FeedForm {
     enabled: Option<String>,
 }
 
-async fn feed_add(State(s): State<AppState>, Form(f): Form<FeedForm>) -> AppResult<Response> {
-    let url = match valid_feed_url(&f.url) {
+async fn feed_add(
+    State(s): State<AppState>,
+    lang: Lang,
+    Form(f): Form<FeedForm>,
+) -> AppResult<Response> {
+    let url = match valid_feed_url(&f.url, lang) {
         Ok(u) => u,
         Err(e) => return Ok(redirect_err("/feeds", &e)),
     };
@@ -332,7 +449,13 @@ async fn feed_add(State(s): State<AppState>, Form(f): Form<FeedForm>) -> AppResu
     )
     .await?;
     let Some(id) = id else {
-        return Ok(redirect_err("/feeds", "Dieser Feed ist bereits vorhanden."));
+        return Ok(redirect_err(
+            "/feeds",
+            lang.pick(
+                "Dieser Feed ist bereits vorhanden.",
+                "This feed already exists.",
+            ),
+        ));
     };
     // Fetch right away so problems are visible immediately.
     let feed = db::feeds::get(&s.db, id).await?.ok_or(AppError::NotFound)?;
@@ -341,11 +464,17 @@ async fn feed_add(State(s): State<AppState>, Form(f): Form<FeedForm>) -> AppResu
         match s.poller.poll_feed(&feed, settings.auto_ack_days).await {
             Ok(r) => redirect_ok(
                 "/feeds",
-                &format!("Feed hinzugefügt, {} Artikel geladen.", r.new_articles),
+                &match lang {
+                    Lang::De => format!("Feed hinzugefügt, {} Artikel geladen.", r.new_articles),
+                    Lang::En => format!("Feed added, {} articles loaded.", r.new_articles),
+                },
             ),
             Err(e) => redirect_err(
                 "/feeds",
-                &format!("Feed hinzugefügt, aber der Abruf schlug fehl: {e:#}"),
+                &match lang {
+                    Lang::De => format!("Feed hinzugefügt, aber der Abruf schlug fehl: {e:#}"),
+                    Lang::En => format!("Feed added, but fetching failed: {e:#}"),
+                },
             ),
         },
     )
@@ -354,7 +483,9 @@ async fn feed_add(State(s): State<AppState>, Form(f): Form<FeedForm>) -> AppResu
 #[derive(Template)]
 #[template(path = "feed_edit.html")]
 struct FeedEditPage {
-    title: &'static str,
+    t: &'static Tr,
+    lang: Lang,
+    title: String,
     nav: &'static str,
     flash: Flash,
     f: FeedVm,
@@ -372,21 +503,32 @@ impl FeedEditPage {
 
 async fn feed_edit(
     State(s): State<AppState>,
+    lang: Lang,
     Path(id): Path<i64>,
     Query(flash): Query<Flash>,
 ) -> AppResult<Response> {
     let feed = db::feeds::get(&s.db, id).await?.ok_or(AppError::NotFound)?;
     let now = db::now();
-    let articles = db::articles::recent(&s.db, Some(id), None, 15)
-        .await?
-        .into_iter()
-        .map(|a| ArticleVm::from_row(a, now))
-        .collect();
+    let articles = db::articles::list(
+        &s.db,
+        &db::articles::ListFilter {
+            feed_id: Some(id),
+            limit: 15,
+            ..Default::default()
+        },
+    )
+    .await?
+    .into_iter()
+    .map(|a| ArticleVm::from_row(a, now, lang))
+    .collect();
+    let f = feed_vm(&s, id, lang).await?;
     render(&FeedEditPage {
-        title: "Feed bearbeiten",
+        t: lang.t(),
+        lang,
+        title: f.name.clone(),
         nav: "feeds",
         flash,
-        f: feed_vm(&s, id).await?,
+        f,
         custom_title: feed.custom_title.unwrap_or_default(),
         topic_id: feed.default_topic_id,
         topics: db::topics::list(&s.db).await?,
@@ -396,11 +538,12 @@ async fn feed_edit(
 
 async fn feed_update(
     State(s): State<AppState>,
+    lang: Lang,
     Path(id): Path<i64>,
     Form(f): Form<FeedForm>,
 ) -> AppResult<Response> {
     let back = format!("/feeds/{id}");
-    let url = match valid_feed_url(&f.url) {
+    let url = match valid_feed_url(&f.url, lang) {
         Ok(u) => u,
         Err(e) => return Ok(redirect_err(&back, &e)),
     };
@@ -409,7 +552,10 @@ async fn feed_update(
     {
         return Ok(redirect_err(
             &back,
-            "Diese URL gehört bereits zu einem anderen Feed.",
+            lang.pick(
+                "Diese URL gehört bereits zu einem anderen Feed.",
+                "This URL already belongs to another feed.",
+            ),
         ));
     }
     db::feeds::update(
@@ -421,11 +567,15 @@ async fn feed_update(
         f.enabled.is_some(),
     )
     .await?;
-    Ok(redirect_ok("/feeds", "Feed gespeichert."))
+    Ok(redirect_ok(
+        "/feeds",
+        lang.pick("Feed gespeichert.", "Feed saved."),
+    ))
 }
 
 async fn feed_refresh(
     State(s): State<AppState>,
+    lang: Lang,
     Path(id): Path<i64>,
     headers: HeaderMap,
 ) -> AppResult<Response> {
@@ -434,12 +584,26 @@ async fn feed_refresh(
     let result = s.poller.poll_feed(&feed, settings.auto_ack_days).await;
     if is_htmx(&headers) {
         return render(&FeedRow {
-            f: feed_vm(&s, id).await?,
+            t: lang.t(),
+            f: feed_vm(&s, id, lang).await?,
         });
     }
+    let back = back_path(None, &headers, "/feeds");
     Ok(match result {
-        Ok(r) => redirect_ok("/feeds", &format!("{} neue Artikel.", r.new_articles)),
-        Err(e) => redirect_err("/feeds", &format!("Abruf fehlgeschlagen: {e:#}")),
+        Ok(r) => redirect_ok(
+            &back,
+            &match lang {
+                Lang::De => format!("{} neue Artikel.", r.new_articles),
+                Lang::En => format!("{} new articles.", r.new_articles),
+            },
+        ),
+        Err(e) => redirect_err(
+            &back,
+            &match lang {
+                Lang::De => format!("Abruf fehlgeschlagen: {e:#}"),
+                Lang::En => format!("Fetch failed: {e:#}"),
+            },
+        ),
     })
 }
 
@@ -451,6 +615,7 @@ struct BackQuery {
 
 async fn feed_delete(
     State(s): State<AppState>,
+    lang: Lang,
     Path(id): Path<i64>,
     Query(bq): Query<BackQuery>,
     headers: HeaderMap,
@@ -459,10 +624,17 @@ async fn feed_delete(
     if is_htmx(&headers) && bq.back.is_none() {
         return Ok(Html("").into_response());
     }
-    Ok(redirect_ok("/feeds", "Feed gelöscht."))
+    Ok(redirect_ok(
+        "/feeds",
+        lang.pick("Feed gelöscht.", "Feed deleted."),
+    ))
 }
 
-async fn feeds_import(State(s): State<AppState>, mut mp: Multipart) -> AppResult<Response> {
+async fn feeds_import(
+    State(s): State<AppState>,
+    lang: Lang,
+    mut mp: Multipart,
+) -> AppResult<Response> {
     let mut xml = String::new();
     let mut create_topics = false;
     while let Some(field) = mp
@@ -486,30 +658,53 @@ async fn feeds_import(State(s): State<AppState>, mut mp: Multipart) -> AppResult
         }
     }
     if xml.trim().is_empty() {
-        return Ok(redirect_err("/feeds", "Keine OPML-Datei ausgewählt."));
+        return Ok(redirect_err(
+            "/feeds",
+            lang.pick("Keine OPML-Datei ausgewählt.", "No OPML file selected."),
+        ));
     }
     match opml::import(&s.db, &xml, create_topics).await {
         Ok(r) => {
             s.poller.wake();
-            let mut msg = format!(
-                "OPML importiert: {} neu, {} bereits vorhanden",
-                r.added, r.existing
-            );
+            let mut parts = vec![match lang {
+                Lang::De => format!(
+                    "OPML importiert: {} neu, {} bereits vorhanden",
+                    r.added, r.existing
+                ),
+                Lang::En => format!(
+                    "OPML imported: {} new, {} already present",
+                    r.added, r.existing
+                ),
+            }];
             if r.invalid > 0 {
-                msg.push_str(&format!(", {} ungültig", r.invalid));
+                parts.push(format!(
+                    "{} {}",
+                    r.invalid,
+                    lang.pick("ungültig", "invalid")
+                ));
             }
             if r.with_topic > 0 {
-                msg.push_str(&format!(", {} mit Standardthema", r.with_topic));
+                parts.push(format!(
+                    "{} {}",
+                    r.with_topic,
+                    lang.pick("mit Standardthema", "with default topic")
+                ));
             }
             if r.topics_created > 0 {
-                msg.push_str(&format!(", {} Themen angelegt", r.topics_created));
+                parts.push(format!(
+                    "{} {}",
+                    r.topics_created,
+                    lang.pick("Themen angelegt", "topics created")
+                ));
             }
-            msg.push('.');
-            Ok(redirect_ok("/feeds", &msg))
+            Ok(redirect_ok("/feeds", &format!("{}.", parts.join(", "))))
         }
         Err(e) => Ok(redirect_err(
             "/feeds",
-            &format!("OPML konnte nicht gelesen werden: {e:#}"),
+            &match lang {
+                Lang::De => format!("OPML konnte nicht gelesen werden: {e:#}"),
+                Lang::En => format!("Could not read OPML: {e:#}"),
+            },
         )),
     }
 }
@@ -534,22 +729,28 @@ async fn feeds_export(State(s): State<AppState>) -> AppResult<Response> {
 
 pub struct TopicVm {
     pub t: Topic,
-    pub feed_count: i64,
+    pub feeds_hint: String,
+    pub delete_confirm: String,
 }
 
 #[derive(Template)]
 #[template(path = "topics.html")]
 struct TopicsPage {
-    title: &'static str,
+    t: &'static Tr,
+    lang: Lang,
+    title: String,
     nav: &'static str,
     flash: Flash,
     topics: Vec<TopicVm>,
     fallback_name: &'static str,
-    fallback_description: &'static str,
     next_order: i64,
 }
 
-async fn topics_page(State(s): State<AppState>, Query(flash): Query<Flash>) -> AppResult<Response> {
+async fn topics_page(
+    State(s): State<AppState>,
+    lang: Lang,
+    Query(flash): Query<Flash>,
+) -> AppResult<Response> {
     let topics = db::topics::list(&s.db).await?;
     let counts: Vec<(i64, i64)> = sqlx::query_as(
         "SELECT default_topic_id, count(*) FROM feeds WHERE default_topic_id IS NOT NULL GROUP BY 1",
@@ -558,22 +759,39 @@ async fn topics_page(State(s): State<AppState>, Query(flash): Query<Flash>) -> A
     .await?;
     let next_order = topics.iter().map(|t| t.sort_order).max().unwrap_or(0) + 10;
     render(&TopicsPage {
-        title: "Themen",
+        t: lang.t(),
+        lang,
+        title: lang.t().nav_topics.into(),
         nav: "topics",
         flash,
         topics: topics
             .into_iter()
-            .map(|t| TopicVm {
-                feed_count: counts
+            .map(|t| {
+                let n = counts
                     .iter()
                     .find(|(id, _)| *id == t.id)
                     .map(|c| c.1)
-                    .unwrap_or(0),
-                t,
+                    .unwrap_or(0);
+                TopicVm {
+                    feeds_hint: match lang {
+                        Lang::De => format!("Standardthema von {n} Feed(s)"),
+                        Lang::En => format!("Default topic of {n} feed(s)"),
+                    },
+                    delete_confirm: match lang {
+                        Lang::De => format!(
+                            "Thema „{}“ löschen? Feeds verlieren damit ihr Standardthema.",
+                            t.name
+                        ),
+                        Lang::En => format!(
+                            "Delete topic “{}”? Feeds lose it as their default topic.",
+                            t.name
+                        ),
+                    },
+                    t,
+                }
             })
             .collect(),
         fallback_name: db::topics::FALLBACK_TOPIC,
-        fallback_description: db::topics::FALLBACK_DESCRIPTION,
         next_order,
     })
 }
@@ -587,49 +805,77 @@ struct TopicForm {
     sort_order: Option<String>,
 }
 
-fn check_topic_name(name: &str) -> Result<(), &'static str> {
+fn check_topic_name(name: &str, lang: Lang) -> Result<(), String> {
     if name.trim().is_empty() {
-        return Err("Der Name darf nicht leer sein.");
+        return Err(lang
+            .pick(
+                "Der Name darf nicht leer sein.",
+                "The name must not be empty.",
+            )
+            .into());
     }
     if name.trim().chars().count() > 60 {
-        return Err("Der Name ist zu lang (max. 60 Zeichen).");
+        return Err(lang
+            .pick(
+                "Der Name ist zu lang (max. 60 Zeichen).",
+                "The name is too long (max. 60 characters).",
+            )
+            .into());
     }
     if db::topics::is_reserved(name) {
-        return Err("„Sonstiges“ ist immer vorhanden und kann nicht angelegt werden.");
+        return Err(match lang {
+            Lang::De => format!(
+                "„{}“ ist immer vorhanden und kann nicht angelegt werden.",
+                db::topics::FALLBACK_TOPIC
+            ),
+            Lang::En => format!(
+                "“{}” always exists and cannot be created.",
+                db::topics::FALLBACK_TOPIC
+            ),
+        });
     }
     Ok(())
 }
 
-async fn topic_add(State(s): State<AppState>, Form(f): Form<TopicForm>) -> AppResult<Response> {
-    if let Err(e) = check_topic_name(&f.name) {
-        return Ok(redirect_err("/topics", e));
+fn topic_exists(lang: Lang) -> &'static str {
+    lang.pick(
+        "Ein Thema mit diesem Namen existiert bereits.",
+        "A topic with this name already exists.",
+    )
+}
+
+async fn topic_add(
+    State(s): State<AppState>,
+    lang: Lang,
+    Form(f): Form<TopicForm>,
+) -> AppResult<Response> {
+    if let Err(e) = check_topic_name(&f.name, lang) {
+        return Ok(redirect_err("/topics", &e));
     }
     if db::topics::find_by_name(&s.db, &f.name).await?.is_some() {
-        return Ok(redirect_err(
-            "/topics",
-            "Ein Thema mit diesem Namen existiert bereits.",
-        ));
+        return Ok(redirect_err("/topics", topic_exists(lang)));
     }
     let order = opt_id(&f.sort_order).unwrap_or(0);
     db::topics::create(&s.db, &f.name, &f.description, order).await?;
-    Ok(redirect_ok("/topics", "Thema angelegt."))
+    Ok(redirect_ok(
+        "/topics",
+        lang.pick("Thema angelegt.", "Topic created."),
+    ))
 }
 
 async fn topic_update(
     State(s): State<AppState>,
+    lang: Lang,
     Path(id): Path<i64>,
     Form(f): Form<TopicForm>,
 ) -> AppResult<Response> {
-    if let Err(e) = check_topic_name(&f.name) {
-        return Ok(redirect_err("/topics", e));
+    if let Err(e) = check_topic_name(&f.name, lang) {
+        return Ok(redirect_err("/topics", &e));
     }
     if let Some(other) = db::topics::find_by_name(&s.db, &f.name).await?
         && other.id != id
     {
-        return Ok(redirect_err(
-            "/topics",
-            "Ein Thema mit diesem Namen existiert bereits.",
-        ));
+        return Ok(redirect_err("/topics", topic_exists(lang)));
     }
     db::topics::get(&s.db, id)
         .await?
@@ -642,11 +888,15 @@ async fn topic_update(
         opt_id(&f.sort_order).unwrap_or(0),
     )
     .await?;
-    Ok(redirect_ok("/topics", "Thema gespeichert."))
+    Ok(redirect_ok(
+        "/topics",
+        lang.pick("Thema gespeichert.", "Topic saved."),
+    ))
 }
 
 async fn topic_delete(
     State(s): State<AppState>,
+    lang: Lang,
     Path(id): Path<i64>,
     headers: HeaderMap,
 ) -> AppResult<Response> {
@@ -654,58 +904,151 @@ async fn topic_delete(
     if is_htmx(&headers) {
         return Ok(Html("").into_response());
     }
-    Ok(redirect_ok("/topics", "Thema gelöscht."))
+    Ok(redirect_ok(
+        "/topics",
+        lang.pick("Thema gelöscht.", "Topic deleted."),
+    ))
 }
 
 // ---------------------------------------------------------------------------
-// Articles
+// Reading
 
 #[derive(Debug, Default, Deserialize)]
 struct ArticleQuery {
+    #[serde(default)]
+    view: Option<String>,
     #[serde(default)]
     status: Option<String>,
     #[serde(default)]
     feed: Option<String>,
     #[serde(default)]
+    topic: Option<String>,
+    #[serde(default)]
     q: Option<String>,
+    /// Keyset cursor "first_seen_at_id".
+    #[serde(default)]
+    before: Option<String>,
+    #[serde(flatten)]
+    flash: Flash,
 }
 
 #[derive(Template)]
 #[template(path = "articles.html")]
 struct ArticlesPage {
-    title: &'static str,
+    t: &'static Tr,
+    lang: Lang,
+    title: String,
     nav: &'static str,
+    flash: Flash,
+    heading: String,
+    counts_line: String,
+    view: String,
     status: String,
     feed: Option<i64>,
+    topic: Option<i64>,
     q: String,
+    filters_active: bool,
     feeds: Vec<(i64, String)>,
+    topics: Vec<(i64, String)>,
     articles: Vec<ArticleVm>,
-    open_total: i64,
+    until: i64,
+    more_link: Option<String>,
 }
 
 impl ArticlesPage {
     fn feed_selected(&self, id: &&i64) -> bool {
         self.feed == Some(**id)
     }
+
+    fn topic_selected(&self, id: &&i64) -> bool {
+        self.topic == Some(**id)
+    }
+
+    /// Link to another view, keeping feed / topic / status filters.
+    fn view_link(&self, view: &str) -> String {
+        list_url(view, self.feed, self.topic, &self.status, None)
+    }
 }
+
+fn list_url(
+    view: &str,
+    feed: Option<i64>,
+    topic: Option<i64>,
+    status: &str,
+    before: Option<(i64, i64)>,
+) -> String {
+    let mut q = url::form_urlencoded::Serializer::new(String::new());
+    q.append_pair("view", view);
+    if let Some(f) = feed {
+        q.append_pair("feed", &f.to_string());
+    }
+    if let Some(t) = topic {
+        q.append_pair("topic", &t.to_string());
+    }
+    if !status.is_empty() {
+        q.append_pair("status", status);
+    }
+    if let Some((ts, id)) = before {
+        q.append_pair("before", &format!("{ts}_{id}"));
+    }
+    format!("/articles?{}", q.finish())
+}
+
+const ARTICLES_PER_PAGE: i64 = 50;
 
 async fn articles_page(
     State(s): State<AppState>,
+    lang: Lang,
     Query(aq): Query<ArticleQuery>,
 ) -> AppResult<Response> {
     let now = db::now();
-    let status = aq.status.clone().unwrap_or_else(|| "open".into());
+    let view = match aq.view.as_deref() {
+        Some("all") => "all",
+        Some("starred") => "starred",
+        _ => "unread",
+    }
+    .to_string();
+    let status = match aq.status.as_deref() {
+        Some(v @ ("open" | "acked")) => v.to_string(),
+        _ => String::new(),
+    };
     let feed = opt_id(&aq.feed);
-    let q = aq.q.clone().unwrap_or_default();
-    let articles: Vec<ArticleVm> = if q.trim().is_empty() {
-        let st = match status.as_str() {
-            "open" | "acked" => Some(status.as_str()),
-            _ => None,
-        };
-        db::articles::recent(&s.db, feed, st, 200)
-            .await?
-            .into_iter()
-            .map(|a| ArticleVm::from_row(a, now))
+    let topic = opt_id(&aq.topic);
+    let q = aq.q.clone().unwrap_or_default().trim().to_string();
+    let before = aq
+        .before
+        .as_deref()
+        .and_then(|b| b.split_once('_'))
+        .and_then(|(a, b)| Some((a.parse().ok()?, b.parse().ok()?)));
+
+    let mut more_link = None;
+    let articles: Vec<ArticleVm> = if q.is_empty() {
+        let rows = db::articles::list(
+            &s.db,
+            &db::articles::ListFilter {
+                feed_id: feed,
+                topic_id: topic,
+                unread_only: view == "unread",
+                starred_only: view == "starred",
+                status: (!status.is_empty()).then(|| status.clone()),
+                before,
+                limit: ARTICLES_PER_PAGE,
+            },
+        )
+        .await?;
+        if rows.len() as i64 == ARTICLES_PER_PAGE
+            && let Some(last) = rows.last()
+        {
+            more_link = Some(list_url(
+                &view,
+                feed,
+                topic,
+                &status,
+                Some((last.first_seen_at, last.id)),
+            ));
+        }
+        rows.into_iter()
+            .map(|a| ArticleVm::from_row(a, now, lang))
             .collect()
     } else {
         db::articles::search(&s.db, &q, 0, 100)
@@ -714,33 +1057,205 @@ async fn articles_page(
             .map(|h| {
                 let ts = h.published_at.unwrap_or(h.first_seen_at);
                 ArticleVm {
+                    id: h.id,
+                    feed_id: 0,
                     title: h.title,
                     url: h.url,
+                    image: h.image_url,
                     feed: h.feed_name,
                     summary: h.snippet,
-                    when: ago(ts, now),
-                    when_abs: datetime(ts),
+                    when: lang.ago(ts, now),
+                    when_abs: lang.datetime(ts),
                     status: h.status,
                     reason: String::new(),
+                    read: h.read_at.is_some(),
+                    starred: h.starred_at.is_some(),
                 }
             })
             .collect()
     };
-    let feeds = db::feeds::list(&s.db)
+    let feeds: Vec<(i64, String)> = db::feeds::list(&s.db)
         .await?
         .into_iter()
         .map(|f| (f.id, f.display_name().to_string()))
         .collect();
+    let topics: Vec<(i64, String)> = db::topics::list(&s.db)
+        .await?
+        .into_iter()
+        .map(|t| (t.id, t.name))
+        .collect();
+    let heading = feed
+        .and_then(|id| feeds.iter().find(|f| f.0 == id).map(|f| f.1.clone()))
+        .or_else(|| topic.and_then(|id| topics.iter().find(|t| t.0 == id).map(|t| t.1.clone())))
+        .unwrap_or_else(|| lang.pick("Artikel", "Articles").into());
+    let unread = db::articles::count_unread(&s.db).await?;
+    let pending = s.digest.count_pending().await?;
     render(&ArticlesPage {
-        title: "Artikel",
+        t: lang.t(),
+        lang,
+        title: heading.clone(),
         nav: "articles",
+        flash: aq.flash,
+        heading,
+        counts_line: match lang {
+            Lang::De => format!("{unread} ungelesen · {pending} offen für den Digest"),
+            Lang::En => format!("{unread} unread · {pending} pending for the digest"),
+        },
+        filters_active: feed.is_some() || topic.is_some() || !status.is_empty() || !q.is_empty(),
+        view,
         status,
         feed,
+        topic,
         q,
         feeds,
+        topics,
         articles,
-        open_total: db::articles::count_open(&s.db).await?,
+        until: now,
+        more_link,
     })
+}
+
+#[derive(Template)]
+#[template(path = "article.html")]
+struct ArticlePage {
+    t: &'static Tr,
+    lang: Lang,
+    title: String,
+    nav: &'static str,
+    a: ArticleVm,
+    author: Option<String>,
+    content: Option<String>,
+    show_hero: bool,
+    back: String,
+    newer: Option<i64>,
+    older: Option<i64>,
+    next_unread: Option<i64>,
+}
+
+async fn article_page(
+    State(s): State<AppState>,
+    lang: Lang,
+    Path(id): Path<i64>,
+    headers: HeaderMap,
+) -> AppResult<Response> {
+    let mut row = db::articles::get(&s.db, id)
+        .await?
+        .ok_or(AppError::NotFound)?;
+    // Opening an article marks it as read.
+    if row.read_at.is_none() {
+        db::articles::set_read(&s.db, &[id], true).await?;
+        row.read_at = Some(db::now());
+    }
+    let content = db::articles::content_html(&s.db, id).await?;
+    let (newer, older) = db::articles::neighbours(&s.db, &row).await?;
+    let next_unread = db::articles::next_unread(&s.db, &row).await?;
+    let author = row.author.clone();
+    let a = ArticleVm::from_row(row, db::now(), lang);
+    // Lists only: keep filters when going back; otherwise the unread list.
+    let back = referer_path(&headers)
+        .filter(|p| p == "/articles" || p.starts_with("/articles?"))
+        .unwrap_or_else(|| "/articles".into());
+    // Feeds often repeat the preview image in the text (in another size).
+    let show_hero = a.image.is_some() && content.as_deref().is_none_or(|h| !h.contains("<img"));
+    render(&ArticlePage {
+        t: lang.t(),
+        lang,
+        title: a.title.clone(),
+        nav: "articles",
+        author,
+        content,
+        show_hero,
+        back,
+        newer,
+        older,
+        next_unread,
+        a,
+    })
+}
+
+#[derive(Debug, Deserialize)]
+struct FlagForm {
+    value: String,
+    #[serde(default)]
+    back: Option<String>,
+}
+
+async fn article_flag(
+    s: &AppState,
+    lang: Lang,
+    id: i64,
+    headers: &HeaderMap,
+    f: &FlagForm,
+    starred: bool,
+) -> AppResult<Response> {
+    let on = f.value == "1";
+    if starred {
+        db::articles::set_starred(&s.db, &[id], on).await?;
+    } else {
+        db::articles::set_read(&s.db, &[id], on).await?;
+    }
+    if is_htmx(headers) {
+        let row = db::articles::get(&s.db, id)
+            .await?
+            .ok_or(AppError::NotFound)?;
+        return render(&ArticleItem {
+            t: lang.t(),
+            a: ArticleVm::from_row(row, db::now(), lang),
+        });
+    }
+    Ok(Redirect::to(&back_path(f.back.as_deref(), headers, "/articles")).into_response())
+}
+
+async fn article_set_read(
+    State(s): State<AppState>,
+    lang: Lang,
+    Path(id): Path<i64>,
+    headers: HeaderMap,
+    Form(f): Form<FlagForm>,
+) -> AppResult<Response> {
+    article_flag(&s, lang, id, &headers, &f, false).await
+}
+
+async fn article_set_star(
+    State(s): State<AppState>,
+    lang: Lang,
+    Path(id): Path<i64>,
+    headers: HeaderMap,
+    Form(f): Form<FlagForm>,
+) -> AppResult<Response> {
+    article_flag(&s, lang, id, &headers, &f, true).await
+}
+
+#[derive(Debug, Deserialize)]
+struct MarkAllForm {
+    until: i64,
+    #[serde(default)]
+    feed: Option<String>,
+    #[serde(default)]
+    topic: Option<String>,
+}
+
+async fn articles_mark_all_read(
+    State(s): State<AppState>,
+    lang: Lang,
+    headers: HeaderMap,
+    Form(f): Form<MarkAllForm>,
+) -> AppResult<Response> {
+    let n = db::articles::mark_all_read(&s.db, opt_id(&f.feed), opt_id(&f.topic), f.until).await?;
+    let back = back_path(None, &headers, "/articles");
+    // Drop an old flash message from the query string.
+    let back = back
+        .split('&')
+        .filter(|p| !p.starts_with("ok=") && !p.starts_with("err="))
+        .collect::<Vec<_>>()
+        .join("&");
+    Ok(redirect_ok(
+        &back,
+        &match lang {
+            Lang::De => format!("{n} Artikel als gelesen markiert."),
+            Lang::En => format!("{n} articles marked as read."),
+        },
+    ))
 }
 
 // ---------------------------------------------------------------------------
@@ -758,7 +1273,9 @@ pub struct DigestVm {
 #[derive(Template)]
 #[template(path = "digests.html")]
 struct DigestsPage {
-    title: &'static str,
+    t: &'static Tr,
+    lang: Lang,
+    title: String,
     nav: &'static str,
     flash: Flash,
     digests: Vec<DigestVm>,
@@ -779,6 +1296,7 @@ const DIGESTS_PER_PAGE: i64 = 20;
 
 async fn digests_page(
     State(s): State<AppState>,
+    lang: Lang,
     Query(pq): Query<PageQuery>,
 ) -> AppResult<Response> {
     let now = db::now();
@@ -789,15 +1307,17 @@ async fn digests_page(
         .into_iter()
         .map(|d| DigestVm {
             id: d.id,
-            when: ago(d.created_at, now),
-            when_abs: datetime(d.created_at),
+            when: lang.ago(d.created_at, now),
+            when_abs: lang.datetime(d.created_at),
             source: d.source,
             article_count: d.article_count,
             preview: views::preview(&d.content, 240),
         })
         .collect();
     render(&DigestsPage {
-        title: "Archiv",
+        t: lang.t(),
+        lang,
+        title: lang.t().digest_archive.into(),
         nav: "digests",
         flash: pq.flash,
         digests,
@@ -810,27 +1330,42 @@ async fn digests_page(
 #[derive(Template)]
 #[template(path = "digest.html")]
 struct DigestPage {
-    title: &'static str,
+    t: &'static Tr,
+    lang: Lang,
+    title: String,
     nav: &'static str,
     d: DigestVm,
     batch_id: String,
     html: String,
 }
 
-async fn digest_page(State(s): State<AppState>, Path(id): Path<i64>) -> AppResult<Response> {
+fn digest_title(lang: Lang, ts: i64) -> String {
+    match lang {
+        Lang::De => format!("Digest vom {}", lang.datetime(ts)),
+        Lang::En => format!("Digest of {}", lang.datetime(ts)),
+    }
+}
+
+async fn digest_page(
+    State(s): State<AppState>,
+    lang: Lang,
+    Path(id): Path<i64>,
+) -> AppResult<Response> {
     let d = db::digests::get(&s.db, id)
         .await?
         .ok_or(AppError::NotFound)?;
     let now = db::now();
     render(&DigestPage {
-        title: "Digest",
+        t: lang.t(),
+        lang,
+        title: digest_title(lang, d.created_at),
         nav: "digests",
         html: views::markdown(&d.content),
         batch_id: d.batch_id.clone().unwrap_or_default(),
         d: DigestVm {
             id: d.id,
-            when: ago(d.created_at, now),
-            when_abs: datetime(d.created_at),
+            when: lang.ago(d.created_at, now),
+            when_abs: lang.datetime(d.created_at),
             source: d.source,
             article_count: d.article_count,
             preview: String::new(),
@@ -838,9 +1373,16 @@ async fn digest_page(State(s): State<AppState>, Path(id): Path<i64>) -> AppResul
     })
 }
 
-async fn digest_delete(State(s): State<AppState>, Path(id): Path<i64>) -> AppResult<Response> {
+async fn digest_delete(
+    State(s): State<AppState>,
+    lang: Lang,
+    Path(id): Path<i64>,
+) -> AppResult<Response> {
     db::digests::delete(&s.db, id).await?;
-    Ok(redirect_ok("/digests", "Digest gelöscht."))
+    Ok(redirect_ok(
+        "/digests",
+        lang.pick("Digest gelöscht.", "Digest deleted."),
+    ))
 }
 
 // ---------------------------------------------------------------------------
@@ -862,80 +1404,115 @@ pub struct ClientVm {
     pub kind: String,
     pub connected: String,
     pub last_used: String,
+    pub revoke_confirm: String,
 }
 
 #[derive(Template)]
 #[template(path = "settings.html")]
 struct SettingsPage {
-    title: &'static str,
+    t: &'static Tr,
+    lang: Lang,
+    title: String,
     nav: &'static str,
     flash: Flash,
+    skip_read: bool,
     settings: Vec<SettingVm>,
     mcp_url: String,
     clients: Vec<ClientVm>,
     static_token: bool,
     atom_url: Option<String>,
     open: i64,
+    ack_all_text: String,
+    ack_all_confirm: String,
+    greader_url: String,
+    greader_user: String,
+    greader_enabled: bool,
+    greader_sessions: String,
+    new_password: Option<String>,
 }
 
-async fn settings_page(
-    State(s): State<AppState>,
-    Query(flash): Query<Flash>,
+fn setting_meta(lang: Lang) -> [(&'static str, &'static str, &'static str); 6] {
+    let p = |de, en| lang.pick(de, en);
+    [
+        (
+            "poll_interval_min",
+            p("Poll-Intervall (Minuten)", "Poll interval (minutes)"),
+            p(
+                "Wie oft jeder Feed abgerufen wird.",
+                "How often each feed is fetched.",
+            ),
+        ),
+        (
+            "batch_limit",
+            p("Batch-Limit", "Batch limit"),
+            p(
+                "Maximale Artikel pro get_pending_articles.",
+                "Maximum articles per get_pending_articles.",
+            ),
+        ),
+        (
+            "auto_ack_days",
+            p("Auto-Quittierung (Tage)", "Auto-acknowledge (days)"),
+            p(
+                "Artikel, die länger offen sind, werden automatisch quittiert.",
+                "Articles pending for longer are acknowledged automatically.",
+            ),
+        ),
+        (
+            "teaser_chars",
+            p("Teaser-Länge (Zeichen)", "Teaser length (characters)"),
+            p(
+                "Länge der Zusammenfassung pro Artikel für die KI.",
+                "Length of the summary per article for the AI.",
+            ),
+        ),
+        (
+            "retention_days",
+            p("Aufbewahrung (Tage)", "Retention (days)"),
+            p(
+                "Quittierte Artikel werden danach gelöscht, gemerkte bleiben.",
+                "Acknowledged articles are deleted afterwards; starred ones are kept.",
+            ),
+        ),
+        (
+            "stale_ack_hours",
+            p(
+                "Warnschwelle Quittierung (Stunden)",
+                "Acknowledgement warning (hours)",
+            ),
+            p(
+                "Ab wann das Dashboard warnt, dass keine Quittierung kam.",
+                "When the dashboard warns that no acknowledgement arrived.",
+            ),
+        ),
+    ]
+}
+
+async fn settings_view(
+    s: &AppState,
+    lang: Lang,
+    flash: Flash,
+    new_password: Option<String>,
 ) -> AppResult<Response> {
     let now = db::now();
     let cur = s.digest.settings().await?;
     let d = &s.cfg.defaults;
-    let meta: [(&str, &str, &str, i64, i64); 6] = [
-        (
-            "poll_interval_min",
-            "Poll-Intervall (Minuten)",
-            "Wie oft jeder Feed abgerufen wird.",
-            cur.poll_interval_min,
-            d.poll_interval_min,
-        ),
-        (
-            "batch_limit",
-            "Batch-Limit",
-            "Maximale Artikel pro get_pending_articles.",
-            cur.batch_limit,
-            d.batch_limit,
-        ),
-        (
-            "auto_ack_days",
-            "Auto-Quittierung (Tage)",
-            "Artikel, die länger offen sind, werden automatisch quittiert.",
-            cur.auto_ack_days,
-            d.auto_ack_days,
-        ),
-        (
-            "teaser_chars",
-            "Teaser-Länge (Zeichen)",
-            "Länge der Zusammenfassung pro Artikel für die KI.",
-            cur.teaser_chars,
-            d.teaser_chars,
-        ),
-        (
-            "retention_days",
-            "Aufbewahrung (Tage)",
-            "Quittierte Artikel werden danach gelöscht.",
-            cur.retention_days,
-            d.retention_days,
-        ),
-        (
-            "stale_ack_hours",
-            "Warnschwelle Quittierung (Stunden)",
-            "Ab wann das Dashboard warnt, dass keine Quittierung kam.",
-            cur.stale_ack_hours,
-            d.stale_ack_hours,
-        ),
-    ];
-    let settings = meta
+    let value = |k: &str| match k {
+        "poll_interval_min" => (cur.poll_interval_min, d.poll_interval_min),
+        "batch_limit" => (cur.batch_limit, d.batch_limit),
+        "auto_ack_days" => (cur.auto_ack_days, d.auto_ack_days),
+        "teaser_chars" => (cur.teaser_chars, d.teaser_chars),
+        "retention_days" => (cur.retention_days, d.retention_days),
+        _ => (cur.stale_ack_hours, d.stale_ack_hours),
+    };
+    let settings = setting_meta(lang)
         .into_iter()
-        .map(|(key, label, hint, value, default)| {
+        .map(|(key, label, hint)| {
             let (_, min, max) = *db::settings::BOUNDS
                 .iter()
                 .find(|(k, _, _)| *k == key)
                 .unwrap();
+            let (value, default) = value(key);
             SettingVm {
                 key,
                 label,
@@ -950,22 +1527,41 @@ async fn settings_page(
     let clients = db::oauth::connected_clients(&s.db)
         .await?
         .into_iter()
-        .map(|c| ClientVm {
-            name: c.client_name.clone().unwrap_or_else(|| "Unbenannt".into()),
-            kind: if c.kind == "cimd" {
-                "Metadata-Dokument".into()
-            } else {
-                "Registriert".into()
-            },
-            connected: datetime(c.created_at),
-            last_used: opt_ago(c.last_used_at, now),
-            client_id: c.client_id,
+        .map(|c| {
+            let name = c
+                .client_name
+                .clone()
+                .unwrap_or_else(|| lang.pick("Unbenannt", "Unnamed").into());
+            ClientVm {
+                revoke_confirm: match lang {
+                    Lang::De => format!(
+                        "Client „{name}“ trennen? Geplante Läufe schlagen danach fehl, bis du neu verbindest."
+                    ),
+                    Lang::En => format!(
+                        "Disconnect client “{name}”? Scheduled runs will fail until you reconnect."
+                    ),
+                },
+                name,
+                kind: if c.kind == "cimd" {
+                    lang.pick("Metadata-Dokument", "metadata document").into()
+                } else {
+                    lang.pick("Registriert", "registered").into()
+                },
+                connected: lang.datetime(c.created_at),
+                last_used: lang.opt_ago(c.last_used_at, now),
+                client_id: c.client_id,
+            }
         })
         .collect();
+    let open = s.digest.count_pending().await?;
+    let (sessions, last_session) = db::greader::sessions(&s.db).await?;
     render(&SettingsPage {
-        title: "Einstellungen",
+        t: lang.t(),
+        lang,
+        title: lang.t().nav_settings.into(),
         nav: "settings",
         flash,
+        skip_read: cur.skip_read(),
         settings,
         mcp_url: s.cfg.mcp_resource(),
         clients,
@@ -975,12 +1571,44 @@ async fn settings_page(
             .digest_feed_token
             .as_ref()
             .map(|t| format!("{}/feed/{t}/digests.atom", s.cfg.base())),
-        open: db::articles::count_open(&s.db).await?,
+        open,
+        ack_all_text: match lang {
+            Lang::De => format!(
+                "Alle {open} offenen Artikel als erledigt markieren, z. B. nach einem langen Ausfall, wenn du keinen Nachhol-Digest möchtest."
+            ),
+            Lang::En => format!(
+                "Mark all {open} pending articles as done, e.g. after a long outage when you don't want a catch-up digest."
+            ),
+        },
+        ack_all_confirm: match lang {
+            Lang::De => format!("Wirklich alle {open} offenen Artikel quittieren?"),
+            Lang::En => format!("Really acknowledge all {open} pending articles?"),
+        },
+        greader_url: s.cfg.base(),
+        greader_user: db::greader::user(&s.db).await?,
+        greader_enabled: db::greader::enabled(&s.db).await?,
+        greader_sessions: match (sessions, last_session) {
+            (0, _) | (_, None) => lang.pick("keine", "none").into(),
+            (n, Some(t)) => match lang {
+                Lang::De => format!("{n}, zuletzt aktiv {}", lang.ago(t, now)),
+                Lang::En => format!("{n}, last active {}", lang.ago(t, now)),
+            },
+        },
+        new_password,
     })
+}
+
+async fn settings_page(
+    State(s): State<AppState>,
+    lang: Lang,
+    Query(flash): Query<Flash>,
+) -> AppResult<Response> {
+    settings_view(&s, lang, flash, None).await
 }
 
 async fn settings_save(
     State(s): State<AppState>,
+    lang: Lang,
     Form(form): Form<Vec<(String, String)>>,
 ) -> AppResult<Response> {
     for (key, value) in form {
@@ -995,12 +1623,72 @@ async fn settings_save(
         } else {
             return Ok(redirect_err(
                 "/settings",
-                &format!("Ungültiger Wert für {key}."),
+                &match lang {
+                    Lang::De => format!("Ungültiger Wert für {key}."),
+                    Lang::En => format!("Invalid value for {key}."),
+                },
             ));
         }
     }
     s.poller.wake();
-    Ok(redirect_ok("/settings", "Einstellungen gespeichert."))
+    Ok(redirect_ok(
+        "/settings",
+        lang.pick("Einstellungen gespeichert.", "Settings saved."),
+    ))
+}
+
+#[derive(Debug, Deserialize)]
+struct ReaderForm {
+    action: String,
+    #[serde(default)]
+    user: String,
+}
+
+async fn settings_reader(
+    State(s): State<AppState>,
+    lang: Lang,
+    Form(f): Form<ReaderForm>,
+) -> AppResult<Response> {
+    if f.action == "disable" {
+        db::greader::disable(&s.db).await?;
+        return Ok(redirect_ok(
+            "/settings#reader-api",
+            lang.pick(
+                "Reader-Schnittstelle deaktiviert, alle Apps abgemeldet.",
+                "Reader interface disabled, all apps signed out.",
+            ),
+        ));
+    }
+    let user = f.user.trim();
+    if user.is_empty() || user.chars().count() > 60 || user.contains(char::is_whitespace) {
+        return Ok(redirect_err(
+            "/settings#reader-api",
+            lang.pick(
+                "Benutzername: 1–60 Zeichen, keine Leerzeichen.",
+                "User name: 1–60 characters, no spaces.",
+            ),
+        ));
+    }
+    // Generated, so it is strong enough for a plain SHA-256 at rest.
+    let password = random_token(18);
+    db::greader::set_credentials(&s.db, user, &password).await?;
+    tracing::info!("reader API password changed");
+    let flash = Flash {
+        ok: Some(
+            lang.pick(
+                "Neues Passwort erzeugt. Bisher angemeldete Apps müssen sich neu anmelden.",
+                "New password generated. Apps signed in before have to sign in again.",
+            )
+            .into(),
+        ),
+        err: None,
+    };
+    let mut resp = settings_view(&s, lang, flash, Some(password)).await?;
+    resp.headers_mut().insert(
+        header::CACHE_CONTROL,
+        header::HeaderValue::from_static("no-store"),
+    );
+    Ok(resp)
 }
 
 #[derive(Debug, Deserialize)]
@@ -1010,6 +1698,7 @@ struct RevokeForm {
 
 async fn client_revoke(
     State(s): State<AppState>,
+    lang: Lang,
     headers: HeaderMap,
     Form(f): Form<RevokeForm>,
 ) -> AppResult<Response> {
@@ -1020,15 +1709,21 @@ async fn client_revoke(
     }
     Ok(redirect_ok(
         "/settings",
-        "Client getrennt. Seine Tokens sind ungültig.",
+        lang.pick(
+            "Client getrennt. Seine Tokens sind ungültig.",
+            "Client disconnected. Its tokens are invalid now.",
+        ),
     ))
 }
 
-async fn ack_all(State(s): State<AppState>) -> AppResult<Response> {
+async fn ack_all(State(s): State<AppState>, lang: Lang) -> AppResult<Response> {
     let n = s.digest.ack_all_manual().await?;
     Ok(redirect_ok(
         "/settings",
-        &format!("{n} offene Artikel manuell quittiert."),
+        &match lang {
+            Lang::De => format!("{n} offene Artikel manuell quittiert."),
+            Lang::En => format!("{n} pending articles acknowledged manually."),
+        },
     ))
 }
 
@@ -1039,7 +1734,11 @@ fn xml_esc(s: &str) -> String {
     html_escape::encode_text(s).into_owned()
 }
 
-pub async fn digest_atom(State(s): State<AppState>, Path(token): Path<String>) -> Response {
+pub async fn digest_atom(
+    State(s): State<AppState>,
+    lang: Lang,
+    Path(token): Path<String>,
+) -> Response {
     let Some(expected) = s.cfg.digest_feed_token.as_deref() else {
         return StatusCode::NOT_FOUND.into_response();
     };
@@ -1066,10 +1765,10 @@ pub async fn digest_atom(State(s): State<AppState>, Path(token): Path<String>) -
     for d in digests {
         let ts = crate::util::ts_rfc3339(d.created_at);
         out.push_str(&format!(
-            "<entry>\n<title>Digest vom {}</title>\n<id>{base}/digests/{}</id>\n\
+            "<entry>\n<title>{}</title>\n<id>{base}/digests/{}</id>\n\
              <link rel=\"alternate\" href=\"{base}/digests/{}\"/>\n<updated>{ts}</updated>\n\
              <published>{ts}</published>\n<summary>{}</summary>\n<content type=\"html\">{}</content>\n</entry>\n",
-            xml_esc(&datetime(d.created_at)),
+            xml_esc(&digest_title(lang, d.created_at)),
             d.id,
             d.id,
             xml_esc(&views::preview(&d.content, 300)),

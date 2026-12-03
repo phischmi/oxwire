@@ -1,12 +1,12 @@
 {% extends "base.html" %}
 {% block content %}
 <div class="page-head">
-  <h1>Digest vom {{ d.when_abs }}</h1>
-  <a class="btn" href="/digests">← Archiv</a>
+  <h1>{{ title }}</h1>
+  <a class="btn" href="/digests">← {{ t.nav_digests }}</a>
 </div>
-<p class="muted small">{{ d.when }} · {{ d.article_count }} Artikel · Quelle <span class="mono">{{ d.source }}</span>{% if !batch_id.is_empty() %} · Batch <span class="mono">{{ batch_id }}</span>{% endif %}</p>
+<p class="muted small">{{ d.when }} · {{ d.article_count }} {{ t.articles_lc }} · {{ t.source }} <span class="mono">{{ d.source }}</span>{% if !batch_id.is_empty() %} · Batch <span class="mono">{{ batch_id }}</span>{% endif %}</p>
 <article class="card prose">{{ html|safe }}</article>
-<form method="post" action="/digests/{{ d.id }}/delete" hx-post="/digests/{{ d.id }}/delete" hx-confirm="Diesen Digest aus dem Archiv löschen?">
-  <button class="danger sm" type="submit">Digest löschen</button>
+<form method="post" action="/digests/{{ d.id }}/delete" hx-post="/digests/{{ d.id }}/delete" hx-confirm="{{ t.delete_digest_confirm }}">
+  <button class="danger sm" type="submit">{{ t.delete_digest }}</button>
 </form>
 {% endblock %}

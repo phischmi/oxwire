@@ -285,3 +285,61 @@ async fn internal_provider_uses_same_batch_logic() {
             .is_none()
     );
 }
+
+#[tokio::test]
+async fn read_articles_are_skipped_unless_disabled() {
+    let t = common::setup().await;
+    let s = service(&t);
+    let feed = common::add_feed(&t.db, "https://a.example/feed").await;
+    let ids = common::add_articles(&t.db, feed, "r", 4).await;
+    db::articles::set_read(&t.db, &ids[..2], true)
+        .await
+        .unwrap();
+
+    // Default: read articles are left out.
+    let b = s.create_batch(None).await.unwrap();
+    let got: Vec<i64> = b.articles.iter().map(|a| a.id).collect();
+    assert_eq!(got, ids[2..]);
+    assert_eq!(b.total_pending, 2);
+    assert_eq!(s.count_pending().await.unwrap(), 2);
+
+    // Unread again → back in the digest.
+    db::articles::set_read(&t.db, &ids[..1], false)
+        .await
+        .unwrap();
+    assert_eq!(s.count_pending().await.unwrap(), 3);
+
+    // Switch off: everything open counts again.
+    db::settings::set(&t.db, "skip_read", 0).await.unwrap();
+    let b = s.create_batch(None).await.unwrap();
+    assert_eq!(b.batch_size, 4);
+
+    // Acking still covers read articles that were part of the batch.
+    let out = s
+        .ack_batch(b.batch_id.as_deref().unwrap(), None, "mcp")
+        .await
+        .unwrap();
+    assert_eq!(out.acked_now, 4);
+    assert_eq!(out.still_pending, 0);
+}
+
+#[tokio::test]
+async fn retention_keeps_starred_articles() {
+    let t = common::setup().await;
+    let s = service(&t);
+    let feed = common::add_feed(&t.db, "https://a.example/feed").await;
+    let ids = common::add_articles(&t.db, feed, "old", 2).await;
+    sqlx::query("UPDATE articles SET status = 'acked', first_seen_at = 0")
+        .execute(&t.db)
+        .await
+        .unwrap();
+    db::articles::set_starred(&t.db, &ids[..1], true)
+        .await
+        .unwrap();
+    s.housekeeping().await.unwrap();
+    let left: Vec<i64> = sqlx::query_scalar("SELECT id FROM articles")
+        .fetch_all(&t.db)
+        .await
+        .unwrap();
+    assert_eq!(left, ids[..1]);
+}

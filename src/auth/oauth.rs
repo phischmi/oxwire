@@ -31,6 +31,7 @@ use crate::{
     db::{self, oauth::REFRESH_GRACE_SECS},
     error::{AppError, AppResult},
     util::{ct_eq, random_token, sha256_b64url, sha256_hex},
+    web::{i18n::Lang, tr::Tr},
 };
 
 pub const SCOPE: &str = "oxwire";
@@ -319,6 +320,8 @@ pub struct AuthorizeQuery {
 #[derive(Template)]
 #[template(path = "consent.html")]
 struct ConsentPage {
+    t: &'static Tr,
+    lang: Lang,
     title: &'static str,
     nav: &'static str,
     client_name: String,
@@ -328,9 +331,11 @@ struct ConsentPage {
     error: Option<String>,
 }
 
-fn consent_error(msg: impl Into<String>) -> AppResult<Response> {
+fn consent_error(lang: Lang, msg: impl Into<String>) -> AppResult<Response> {
     let page = ConsentPage {
-        title: "Verbindung fehlgeschlagen",
+        t: lang.t(),
+        lang,
+        title: lang.t().consent_failed,
         nav: "",
         client_name: String::new(),
         client_id: String::new(),
@@ -357,20 +362,33 @@ fn resource_ok(s: &AppState, resource: Option<&str>) -> bool {
 
 pub async fn authorize_get(
     State(s): State<AppState>,
+    lang: Lang,
     Query(q): Query<AuthorizeQuery>,
 ) -> AppResult<Response> {
     // Errors before the redirect URI is validated must not redirect.
     let Some(client_id) = q.client_id.filter(|c| !c.is_empty()) else {
-        return consent_error("client_id fehlt.");
+        return consent_error(lang, lang.pick("client_id fehlt.", "client_id is missing."));
     };
     let Some(redirect_uri) = q.redirect_uri.filter(|r| !r.is_empty()) else {
-        return consent_error("redirect_uri fehlt.");
+        return consent_error(
+            lang,
+            lang.pick("redirect_uri fehlt.", "redirect_uri is missing."),
+        );
     };
     if !redirect_allowed(&s, &redirect_uri) {
-        return consent_error(format!(
-            "Die Weiterleitungsadresse {redirect_uri} ist nicht freigegeben \
-             (OXWIRE_OAUTH_REDIRECT_URIS)."
-        ));
+        return consent_error(
+            lang,
+            match lang {
+                Lang::De => format!(
+                    "Die Weiterleitungsadresse {redirect_uri} ist nicht freigegeben \
+                     (OXWIRE_OAUTH_REDIRECT_URIS)."
+                ),
+                Lang::En => format!(
+                    "The redirect address {redirect_uri} is not allowed \
+                     (OXWIRE_OAUTH_REDIRECT_URIS)."
+                ),
+            },
+        );
     }
     let client = match db::oauth::get_client(&s.db, &client_id).await? {
         Some(c) if c.kind == "dcr" => c,
@@ -382,17 +400,37 @@ pub async fn authorize_get(
                         // Fall back to a previously cached document if refetching failed.
                         match existing {
                             Some(c) => c,
-                            None => return consent_error(format!("Client-Metadaten: {e}")),
+                            None => {
+                                return consent_error(
+                                    lang,
+                                    format!(
+                                        "{}: {e}",
+                                        lang.pick("Client-Metadaten", "Client metadata")
+                                    ),
+                                );
+                            }
                         }
                     }
                 }
             } else {
-                return consent_error("Unbekannter Client. Bitte den Connector neu hinzufügen.");
+                return consent_error(
+                    lang,
+                    lang.pick(
+                        "Unbekannter Client. Bitte den Connector neu hinzufügen.",
+                        "Unknown client. Please add the connector again.",
+                    ),
+                );
             }
         }
     };
     if !redirect_matches(&client.redirect_uris(), &redirect_uri) {
-        return consent_error("redirect_uri ist für diesen Client nicht registriert.");
+        return consent_error(
+            lang,
+            lang.pick(
+                "redirect_uri ist für diesen Client nicht registriert.",
+                "redirect_uri is not registered for this client.",
+            ),
+        );
     }
 
     // From here on errors are reported to the client via redirect.
@@ -449,11 +487,13 @@ pub async fn authorize_get(
         );
     }
     let page = ConsentPage {
-        title: "Zugriff erlauben",
+        t: lang.t(),
+        lang,
+        title: lang.t().consent_title,
         nav: "",
         client_name: client
             .client_name
-            .unwrap_or_else(|| "Unbenannter Client".into()),
+            .unwrap_or_else(|| lang.pick("Unbenannter Client", "Unnamed client").into()),
         client_id: client.client_id,
         redirect_host: Url::parse(&redirect_uri)
             .ok()
@@ -473,13 +513,26 @@ pub struct ConsentForm {
 
 pub async fn authorize_post(
     State(s): State<AppState>,
+    lang: Lang,
     Form(f): Form<ConsentForm>,
 ) -> AppResult<Response> {
     let Some(p) = s.oauth.pending.lock().unwrap().remove(&f.nonce) else {
-        return consent_error("Die Anfrage ist abgelaufen. Bitte die Verbindung neu starten.");
+        return consent_error(
+            lang,
+            lang.pick(
+                "Die Anfrage ist abgelaufen. Bitte die Verbindung neu starten.",
+                "The request has expired. Please start the connection again.",
+            ),
+        );
     };
     if p.expires_at < db::now() {
-        return consent_error("Die Anfrage ist abgelaufen. Bitte die Verbindung neu starten.");
+        return consent_error(
+            lang,
+            lang.pick(
+                "Die Anfrage ist abgelaufen. Bitte die Verbindung neu starten.",
+                "The request has expired. Please start the connection again.",
+            ),
+        );
     }
     if f.decision != "allow" {
         tracing::info!(client_id = %p.client_id, "OAuth consent denied");

@@ -44,6 +44,7 @@ pub struct FeedOverview {
     pub topic_name: Option<String>,
     pub article_count: i64,
     pub open_count: i64,
+    pub unread_count: i64,
 }
 
 macro_rules! cols {
@@ -62,7 +63,8 @@ pub async fn list(db: &Db) -> Result<Vec<Feed>> {
 pub async fn overview(db: &Db) -> Result<Vec<FeedOverview>> {
     Ok(sqlx::query_as::<_, FeedOverview>(concat!("SELECT ", cols!(), ", t.name AS topic_name,
                 (SELECT count(*) FROM articles a WHERE a.feed_id = f.id) AS article_count,
-                (SELECT count(*) FROM articles a WHERE a.feed_id = f.id AND a.status = 'open') AS open_count
+                (SELECT count(*) FROM articles a WHERE a.feed_id = f.id AND a.status = 'open') AS open_count,
+                (SELECT count(*) FROM articles a WHERE a.feed_id = f.id AND a.read_at IS NULL) AS unread_count
          FROM feeds f LEFT JOIN topics t ON t.id = f.default_topic_id
          ORDER BY f.error_count > 0 DESC,
                   lower(coalesce(nullif(f.custom_title, ''), nullif(f.title, ''), f.url))"))

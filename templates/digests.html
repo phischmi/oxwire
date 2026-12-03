@@ -1,24 +1,23 @@
 {% extends "base.html" %}
 {% block content %}
-<div class="page-head"><h1>Digest-Archiv</h1>{% if atom_enabled %}<a class="btn sm" href="/settings">Atom-Feed</a>{% endif %}</div>
+<div class="page-head"><h1>{{ t.digest_archive }}</h1>{% if atom_enabled %}<a class="btn sm" href="/settings">{{ t.atom_feed }}</a>{% endif %}</div>
 {% include "_flash.html" %}
 
 {% if digests.is_empty() %}
-<div class="card"><p class="muted">Noch keine Digests archiviert. Sie erscheinen hier, sobald der Assistent bei
-  <span class="mono">ack_batch</span> einen <span class="mono">digest_text</span> mitschickt.</p></div>
+<div class="card"><p class="muted">{{ t.no_digests }}</p></div>
 {% else %}
   {% for d in digests %}
   <a class="card card-link" href="/digests/{{ d.id }}">
     <div class="page-head mb-s">
       <strong title="{{ d.when_abs }}">{{ d.when_abs }}</strong>
-      <span class="small muted">{{ d.when }} · {{ d.article_count }} Artikel · <span class="mono">{{ d.source }}</span></span>
+      <span class="small muted">{{ d.when }} · {{ d.article_count }} {{ t.articles_lc }} · <span class="mono">{{ d.source }}</span></span>
     </div>
     <div class="muted">{{ d.preview }}</div>
   </a>
   {% endfor %}
   <div class="form-actions">
-    {% if page > 1 %}<a class="btn" href="/digests?page={{ page - 1 }}">← Neuere</a>{% endif %}
-    {% if has_next %}<a class="btn" href="/digests?page={{ page + 1 }}">Ältere →</a>{% endif %}
+    {% if page > 1 %}<a class="btn" href="/digests?page={{ page - 1 }}">← {{ t.newer }}</a>{% endif %}
+    {% if has_next %}<a class="btn" href="/digests?page={{ page + 1 }}">{{ t.older }} →</a>{% endif %}
   </div>
 {% endif %}
 {% endblock %}

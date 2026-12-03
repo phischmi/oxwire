@@ -2,7 +2,7 @@
 {% block content %}
 <div class="page-head">
   <h1>{{ f.name }}</h1>
-  <a class="btn" href="/feeds">← Zurück</a>
+  <a class="btn" href="/feeds">← {{ t.back }}</a>
 </div>
 {% include "_flash.html" %}
 
@@ -10,73 +10,69 @@
   <form method="post" action="/feeds/{{ f.id }}">
     <div class="form-grid">
       <div>
-        <label for="url">Feed-URL</label>
+        <label for="url">{{ t.feed_url }}</label>
         <input id="url" name="url" type="url" required value="{{ f.url }}">
       </div>
       <div>
-        <label for="custom_title">Eigener Name</label>
-        <input id="custom_title" name="custom_title" type="text" value="{{ custom_title }}" placeholder="aus dem Feed übernehmen">
+        <label for="custom_title">{{ t.custom_name }}</label>
+        <input id="custom_title" name="custom_title" type="text" value="{{ custom_title }}" placeholder="{{ t.from_feed }}">
       </div>
       <div>
-        <label for="topic_id">Standardthema</label>
+        <label for="topic_id">{{ t.default_topic }}</label>
         <select id="topic_id" name="topic_id">
-          <option value="">– keins –</option>
-          {% for t in topics %}
-          <option value="{{ t.id }}" {% if self.topic_selected(t.id) %}selected{% endif %}>{{ t.name }}</option>
+          <option value="">{{ t.none_option }}</option>
+          {% for tp in topics %}
+          <option value="{{ tp.id }}" {% if self.topic_selected(tp.id) %}selected{% endif %}>{{ tp.name }}</option>
           {% endfor %}
         </select>
-        <div class="hint">Nur ein Hinweis – die KI ordnet jeden Artikel einzeln zu.</div>
+        <div class="hint">{{ t.default_topic_hint }}</div>
       </div>
     </div>
     <div class="form-row mt">
-      <label class="check"><input type="checkbox" name="enabled" value="1" {% if f.enabled %}checked{% endif %}> Feed aktiv (wird abgerufen)</label>
+      <label class="check"><input type="checkbox" name="enabled" value="1" {% if f.enabled %}checked{% endif %}> {{ t.feed_active }}</label>
     </div>
     <div class="form-actions">
-      <button class="primary" type="submit">Speichern</button>
+      <button class="primary" type="submit">{{ t.save }}</button>
     </div>
   </form>
 </div>
 
 <div class="grid">
   <div class="card {% if f.error_count > 0 %}danger{% endif %}">
-    <div class="stat-label">Status</div>
+    <div class="stat-label">{{ t.status }}</div>
     {% if f.error_count > 0 %}
-      <div class="stat-value">{{ f.error_count }}× Fehler</div>
+      <div class="stat-value">{{ f.error_count }}× {{ t.error }}</div>
       {% if let Some(e) = f.last_error %}<div class="stat-sub break">{{ e }}</div>{% endif %}
     {% else %}
       <div class="stat-value">OK</div>
     {% endif %}
-    <div class="stat-sub">Zuletzt abgerufen {{ f.last_fetched }}, zuletzt erfolgreich {{ f.last_success }}</div>
+    <div class="stat-sub">{{ t.fetched }} {{ f.last_fetched }} · {{ t.last_ok }} {{ f.last_success }}</div>
   </div>
   <div class="card">
-    <div class="stat-label">Artikel</div>
-    <div class="stat-value">{{ f.open_count }} <span class="muted small">offen</span></div>
-    <div class="stat-sub">{{ f.article_count }} gespeichert{% if let Some(s) = f.site_url %} · <a href="{{ s }}" target="_blank" rel="noopener noreferrer">Website</a>{% endif %}</div>
-    <form method="post" action="/feeds/{{ f.id }}/refresh" class="mt-s"><button class="sm" type="submit">↻ Jetzt abrufen</button></form>
+    <div class="stat-label">{{ t.nav_articles }}</div>
+    <div class="stat-value">{{ f.unread_count }} <span class="muted small">{{ t.unread_lc }}</span></div>
+    <div class="stat-sub">{{ f.article_count }} {{ t.stored }} · {{ f.open_count }} {{ t.pending_lc }}{% if let Some(s) = f.site_url %} · <a href="{{ s }}" target="_blank" rel="noopener noreferrer">{{ t.website }}</a>{% endif %}</div>
+    <form method="post" action="/feeds/{{ f.id }}/refresh" class="mt-s"><button class="sm" type="submit">↻ {{ t.fetch_now }}</button></form>
   </div>
 </div>
 
 <div class="card">
-  <h2>Neueste Artikel dieses Feeds</h2>
-  {% if articles.is_empty() %}<p class="muted">Noch keine Artikel.</p>{% else %}
+  <div class="page-head mb-s">
+    <h2 class="m0">{{ t.latest_of_feed }}</h2>
+    <a class="small" href="/articles?feed={{ f.id }}&amp;view=all">{{ t.all }} →</a>
+  </div>
+  {% if articles.is_empty() %}<p class="muted">{{ t.no_articles_yet }}</p>{% else %}
   <ul class="list">
-    {% for a in articles %}
-    <li>
-      <div class="article-title">{% if let Some(u) = a.url %}<a href="{{ u }}" target="_blank" rel="noopener noreferrer">{{ a.title }}</a>{% else %}{{ a.title }}{% endif %}
-        {% if a.status == "open" %}<span class="badge accent">offen</span>{% else %}<span class="badge">{{ a.reason }}</span>{% endif %}</div>
-      <div class="article-meta"><span title="{{ a.when_abs }}">{{ a.when }}</span></div>
-      {% if !a.summary.is_empty() %}<div class="article-summary">{{ a.summary }}</div>{% endif %}
-    </li>
-    {% endfor %}
+    {% for a in articles %}{% include "article_item.html" %}{% endfor %}
   </ul>
   {% endif %}
 </div>
 
 <div class="card danger">
-  <h2>Feed löschen</h2>
-  <p class="small">Löscht den Feed und alle seine gespeicherten Artikel.</p>
-  <form method="post" action="/feeds/{{ f.id }}/delete" hx-post="/feeds/{{ f.id }}/delete?back=1" hx-confirm="Feed „{{ f.name }}“ wirklich löschen?">
-    <button class="danger" type="submit">Feed löschen</button>
+  <h2>{{ t.delete_feed }}</h2>
+  <p class="small">{{ t.delete_feed_hint }}</p>
+  <form method="post" action="/feeds/{{ f.id }}/delete" hx-post="/feeds/{{ f.id }}/delete?back=1" hx-confirm="{{ f.delete_confirm }}">
+    <button class="danger" type="submit">{{ t.delete_feed }}</button>
   </form>
 </div>
 {% endblock %}

@@ -2,7 +2,6 @@
 
 use std::sync::OnceLock;
 
-use chrono::{DateTime, TimeZone, Utc};
 use pulldown_cmark::{Event, Options, Parser, Tag, html};
 
 static TZ: OnceLock<chrono_tz::Tz> = OnceLock::new();
@@ -11,39 +10,8 @@ pub fn set_timezone(tz: chrono_tz::Tz) {
     let _ = TZ.set(tz);
 }
 
-fn tz() -> chrono_tz::Tz {
+pub fn tz() -> chrono_tz::Tz {
     *TZ.get().unwrap_or(&chrono_tz::Europe::Berlin)
-}
-
-/// "03.12.2026, 13:45"
-pub fn datetime(ts: i64) -> String {
-    let dt: DateTime<Utc> = DateTime::from_timestamp(ts, 0).unwrap_or_default();
-    tz().from_utc_datetime(&dt.naive_utc())
-        .format("%d.%m.%Y, %H:%M")
-        .to_string()
-}
-
-/// "vor 5 Min."
-pub fn ago(ts: i64, now: i64) -> String {
-    let d = now - ts;
-    if d < 0 {
-        return "in der Zukunft".into();
-    }
-    match d {
-        0..60 => "gerade eben".into(),
-        60..3600 => format!("vor {} Min.", d / 60),
-        3600..86_400 => format!("vor {} Std.", d / 3600),
-        86_400..172_800 => "vor 1 Tag".into(),
-        _ => format!("vor {} Tagen", d / 86_400),
-    }
-}
-
-pub fn opt_datetime(ts: Option<i64>) -> String {
-    ts.map(datetime).unwrap_or_else(|| "–".into())
-}
-
-pub fn opt_ago(ts: Option<i64>, now: i64) -> String {
-    ts.map(|t| ago(t, now)).unwrap_or_else(|| "nie".into())
 }
 
 fn safe_url(url: &str) -> bool {
@@ -132,12 +100,5 @@ mod tests {
             preview("## Politik\n- **A** ([x](https://e.x))\n- B", 100),
             "Politik: A (x) B"
         );
-    }
-
-    #[test]
-    fn ago_formats() {
-        assert_eq!(ago(100, 110), "gerade eben");
-        assert_eq!(ago(0, 7200), "vor 2 Std.");
-        assert_eq!(ago(0, 3 * 86_400), "vor 3 Tagen");
     }
 }

@@ -3,25 +3,25 @@
     <a href="/feeds/{{ f.id }}"><strong>{{ f.name }}</strong></a>
     <div class="muted small break">{{ f.url }}</div>
   </td>
-  <td class="hide-sm">{% if let Some(t) = f.topic %}<span class="badge accent">{{ t }}</span>{% else %}<span class="muted small">–</span>{% endif %}</td>
+  <td class="hide-sm">{% if let Some(tp) = f.topic %}<span class="badge accent">{{ tp }}</span>{% else %}<span class="muted small">–</span>{% endif %}</td>
   <td>
-    {% if !f.enabled %}<span class="badge">deaktiviert</span>
-    {% else if f.error_count > 0 %}<span class="badge danger" title="{% if let Some(e) = f.last_error %}{{ e }}{% endif %}">Fehler {{ f.error_count }}×</span>
+    {% if !f.enabled %}<span class="badge">{{ t.disabled }}</span>
+    {% else if f.error_count > 0 %}<span class="badge danger" title="{% if let Some(e) = f.last_error %}{{ e }}{% endif %}">{{ t.error }} {{ f.error_count }}×</span>
       {% if let Some(e) = f.last_error %}<div class="small muted break">{{ e }}</div>{% endif %}
     {% else %}<span class="badge ok">OK</span>{% endif %}
-    <div class="small muted nowrap">abgerufen {{ f.last_fetched }}</div>
+    <div class="small muted nowrap">{{ t.fetched }} {{ f.last_fetched }}</div>
   </td>
-  <td class="hide-sm nowrap"><strong>{{ f.open_count }}</strong> <span class="muted small">/ {{ f.article_count }}</span></td>
+  <td class="hide-sm nowrap"><a href="/articles?feed={{ f.id }}"><strong>{{ f.unread_count }}</strong></a> <span class="muted small">/ {{ f.article_count }}</span></td>
   <td class="actions">
     <form method="post" action="/feeds/{{ f.id }}/refresh" class="inline"
           hx-post="/feeds/{{ f.id }}/refresh" hx-target="closest tr" hx-swap="outerHTML">
-      <button class="sm" type="submit" title="Jetzt abrufen">↻</button>
+      <button class="sm" type="submit" title="{{ t.fetch_now }}">↻</button>
     </form>
-    <a class="btn sm" href="/feeds/{{ f.id }}">Bearbeiten</a>
+    <a class="btn sm" href="/feeds/{{ f.id }}">{{ t.edit }}</a>
     <form method="post" action="/feeds/{{ f.id }}/delete" class="inline"
           hx-post="/feeds/{{ f.id }}/delete" hx-target="closest tr" hx-swap="outerHTML"
-          hx-confirm="Feed „{{ f.name }}“ und alle seine Artikel löschen?">
-      <button class="sm danger" type="submit" title="Löschen">✕</button>
+          hx-confirm="{{ f.delete_confirm }}">
+      <button class="sm danger" type="submit" title="{{ t.delete }}">✕</button>
     </form>
   </td>
 </tr>

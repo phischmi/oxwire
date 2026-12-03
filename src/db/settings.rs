@@ -14,6 +14,8 @@ pub struct Settings {
     pub teaser_chars: i64,
     pub retention_days: i64,
     pub stale_ack_hours: i64,
+    /// 1 = read articles are left out of digests.
+    pub skip_read: i64,
 }
 
 /// (key, min, max)
@@ -24,6 +26,7 @@ pub const BOUNDS: &[(&str, i64, i64)] = &[
     ("teaser_chars", 100, 2000),
     ("retention_days", 7, 3650),
     ("stale_ack_hours", 1, 168),
+    ("skip_read", 0, 1),
 ];
 
 pub fn clamp(key: &str, v: i64) -> i64 {
@@ -52,6 +55,7 @@ pub async fn load(db: &Db, d: &SettingDefaults) -> Result<Settings> {
         teaser_chars: get("teaser_chars", d.teaser_chars),
         retention_days: get("retention_days", d.retention_days),
         stale_ack_hours: get("stale_ack_hours", d.stale_ack_hours),
+        skip_read: get("skip_read", d.skip_read),
     })
 }
 
@@ -100,4 +104,10 @@ pub async fn get_meta(db: &Db, key: &str) -> Result<Option<String>> {
             .fetch_optional(db)
             .await?,
     )
+}
+
+impl Settings {
+    pub fn skip_read(&self) -> bool {
+        self.skip_read != 0
+    }
 }

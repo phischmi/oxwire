@@ -8,6 +8,9 @@ deinen festen Themen, fasst gleiche Meldungen aus verschiedenen Feeds zusammen, 
 quittiert den Batch anschließend bei oxwire.
 
 - Ein Binary / ein Container: Web-UI, Feed-Poller und MCP-Server teilen sich eine SQLite-DB
+- Artikel auch selbst lesen: in der Weboberfläche (mit Vorschaubildern) oder in Reader-Apps wie Capy Reader
+  über die Google-Reader-API. Was du gelesen hast, lässt der Digest auf Wunsch weg.
+- Oberfläche auf Deutsch oder Englisch
 - Rust (tokio, axum, sqlx, feed-rs, rmcp), UI serverseitig mit askama + htmx, kein JS-Build
 - Statisches Binary (TLS über rustls/ring) in einem `scratch`-Image: ~13 MB entpackt, ~5 MB Download, läuft als Nicht-Root
 
@@ -17,21 +20,22 @@ quittiert den Batch anschließend bei oxwire.
 
 1. [So funktioniert's](#so-funktionierts)
 2. [Installation auf dem NAS](#installation-auf-dem-nas)
-3. [Konfiguration](#konfiguration)
-4. [Traefik](#traefik)
-5. [MCP-Connector in claude.ai einbinden](#mcp-connector-in-claudeai-einbinden)
-6. [Geplante Digest-Läufe](#geplante-digest-läufe)
-7. [Absicherung](#absicherung)
-8. [Entwicklung](#entwicklung)
-9. [Architektur & Erweiterung](#architektur--erweiterung)
+3. [Lesen: Weboberfläche und Reader-Apps](#lesen-weboberfläche-und-reader-apps)
+4. [Konfiguration](#konfiguration)
+5. [Traefik](#traefik)
+6. [MCP-Connector in claude.ai einbinden](#mcp-connector-in-claudeai-einbinden)
+7. [Geplante Digest-Läufe](#geplante-digest-läufe)
+8. [Absicherung](#absicherung)
+9. [Entwicklung](#entwicklung)
+10. [Architektur & Erweiterung](#architektur--erweiterung)
 
 ---
 
 ## So funktioniert's
 
 ```
-Feeds ──(Poller, alle 30 Min, ETag/Last-Modified)──▶ SQLite ◀── Web-UI (Feeds, Themen, Dashboard, Archiv)
-                                                      ▲
+Feeds ──(Poller, alle 30 Min, ETag/Last-Modified)──▶ SQLite ◀── Web-UI (Lesen, Feeds, Themen, Archiv)
+                                                      ▲    ◀── Reader-Apps (Google-Reader-API)
                                                       │  MCP (Streamable HTTP, OAuth)
                                                       ▼
                                         Claude (geplanter Lauf, 3× täglich)
@@ -110,6 +114,44 @@ Migrationen laufen beim Start automatisch.
 
 ---
 
+## Lesen: Weboberfläche und Reader-Apps
+
+**In der Weboberfläche** (Menü *Lesen*) gibt es die Ansichten *Ungelesen*, *Alle* und *Gemerkt*, filterbar nach
+Feed, Thema und Digest-Status, plus Volltextsuche. Jeder Artikel zeigt sein Vorschaubild (aus `media:thumbnail`,
+Bild-Enclosures oder dem ersten Bild im Text). Ein Klick öffnet die Leseansicht mit dem Volltext aus dem Feed
+und markiert den Artikel als gelesen. Das Feed-HTML wird beim Abruf bereinigt (keine Skripte, Styles,
+Formulare oder Event-Handler; Links öffnen ohne Referrer in einem neuen Tab).
+
+**Gelesen-Status und Digest:** Standardmäßig bekommt die KI nur Artikel, die du noch *nicht* gelesen hast.
+Markierst du einen Artikel wieder als ungelesen, kommt er zurück, solange er noch nicht quittiert ist.
+Abschalten lässt sich das unter *Einstellungen → Abruf & Digest* (oder `OXWIRE_DIGEST_SKIP_READ=false`).
+Gelesen und quittiert sind getrennte Dinge: Ein Digest markiert nichts als gelesen. Gemerkte Artikel
+werden von der Aufbewahrungsfrist nicht gelöscht.
+
+**Reader-Apps:** oxwire spricht die Google-Reader-API im Dialekt von FreshRSS/Miniflux. Apps wie
+**Capy Reader**, Reeder, NetNewsWire, FeedMe oder ReadYou nutzen oxwire dann als Sync-Server: Feeds,
+Artikel, Gelesen- und Gemerkt-Status laufen in beide Richtungen; Feeds lassen sich auch in der App
+hinzufügen, umbenennen oder löschen. Das Standardthema eines Feeds erscheint in der App als Ordner.
+
+1. In oxwire unter *Einstellungen → Reader-Apps* einen Benutzernamen wählen und **Aktivieren und Passwort
+   erzeugen** klicken. Das Passwort wird nur einmal angezeigt; ein neues Passwort meldet alle Apps ab.
+2. In Capy Reader ein Konto vom Typ **FreshRSS** (oder „Google Reader API“) anlegen:
+   - URL: `https://<OXWIRE_HOST>` (Apps, die eine FreshRSS-Adresse erwarten:
+     `https://<OXWIRE_HOST>/api/greader.php`, beides funktioniert)
+   - Benutzername und Passwort aus Schritt 1
+3. Traefik muss `/accounts/ClientLogin`, `/reader/api/0/…` und `/api/greader.php/…` **ohne Basic-Auth**
+   durchlassen (Router `oxwire-reader` in der Compose-Datei); oxwire prüft die Anmeldung selbst.
+
+Unterstützt: `ClientLogin`, `token`, `user-info`, `subscription/list|edit|quickadd|export`, `tag/list`,
+`unread-count`, `stream/items/ids`, `stream/items/contents`, `stream/contents`, `edit-tag`,
+`mark-all-as-read`. Nicht unterstützt: Labels an einzelnen Artikeln sowie `rename-tag`/`disable-tag`
+(Themen pflegst du in oxwire, weil sie auch den Digest steuern).
+
+**Sprache:** Der Umschalter oben rechts (DE/EN) gilt pro Browser und wird in einem Cookie gespeichert.
+Ohne Cookie richtet sich oxwire nach der Browsersprache. Die Sprache des Digests bestimmt dein Prompt.
+
+---
+
 ## Konfiguration
 
 Alle Einstellungen laufen über Umgebungsvariablen (siehe `.env.example`). Die Werte mit ✎ sind Startwerte:
@@ -126,8 +168,9 @@ Was du in der UI unter *Einstellungen* änderst, wird in der DB gespeichert und 
 | ✎ `OXWIRE_BATCH_LIMIT` | `150` | Max. Artikel pro Batch |
 | ✎ `OXWIRE_AUTO_ACK_DAYS` | `3` | Auto-Quittierung nach X Tagen |
 | ✎ `OXWIRE_TEASER_CHARS` | `500` | Teaser-Länge pro Artikel für die KI |
-| ✎ `OXWIRE_RETENTION_DAYS` | `90` | Quittierte Artikel danach löschen |
+| ✎ `OXWIRE_RETENTION_DAYS` | `90` | Quittierte Artikel danach löschen (gemerkte bleiben) |
 | ✎ `OXWIRE_STALE_ACK_HOURS` | `10` | Ab wann das Dashboard vor fehlender Quittierung warnt |
+| ✎ `OXWIRE_DIGEST_SKIP_READ` | `true` | Gelesene Artikel (UI oder Reader-App) nicht an die KI geben |
 | `OXWIRE_FEED_TIMEOUT_SECS` | `20` | HTTP-Timeout pro Feed |
 | `OXWIRE_FETCH_CONCURRENCY` | `4` | Parallele Feed-Abrufe |
 | `OXWIRE_MCP_TOKEN` | – | Optionales statisches Bearer-Token für `/mcp` (≥ 32 Zeichen) |
@@ -146,12 +189,13 @@ Healthcheck: `GET /healthz` (prüft die DB). Im Image läuft `oxwire healthcheck
 
 ## Traefik
 
-`docker-compose.yml` legt drei Router auf denselben Host:
+`docker-compose.yml` legt vier Router auf denselben Host:
 
 | Router | Pfade | Middlewares | Zweck |
 |---|---|---|---|
 | `oxwire-mcp` | `/mcp`, `/.well-known/oauth-*`, `/oauth/token`, `/oauth/register` | `crowdsec` | Wird von Claudes Backend aufgerufen, **kein Basic-Auth**. oxwire prüft das Bearer-Token selbst. |
 | `oxwire-feed` | `/feed/…` | `crowdsec` | Atom-Feed für Feed-Reader (Geheimnis im Pfad) |
+| `oxwire-reader` | `/accounts/ClientLogin`, `/reader/api/0/…`, `/api/greader.php/…` | `crowdsec` | Google-Reader-API für Reader-Apps; eigene Anmeldung |
 | `oxwire-ui` | alles andere, inkl. `/oauth/authorize` | `crowdsec`, `dashboard-auth` | Web-UI und OAuth-Freigabeseite |
 
 Anpassen:
@@ -195,7 +239,7 @@ claude mcp add --transport http oxwire https://<OXWIRE_HOST>/mcp --header "Autho
 | Tool | Parameter | Rückgabe |
 |---|---|---|
 | `get_topics` | – | Themen mit Beschreibung, plus „Sonstiges“ |
-| `get_pending_articles` | `limit?` (1–500) | `batch_id`, `batch_size`, `total_pending`, `remaining_after_batch`, `articles[]` (id, feed, default_topic, title, summary, url, published_at), `topics[]`, `next_step` |
+| `get_pending_articles` | `limit?` (1–500) | `batch_id`, `batch_size`, `total_pending`, `remaining_after_batch`, `articles[]` (id, feed, default_topic, title, summary, url, image_url?, published_at), `topics[]`, `next_step` |
 | `ack_batch` | `batch_id`, `digest_text?` (Markdown) | `status` (`acknowledged` / `already_acknowledged` / `unknown_batch`), `acked_now`, `already_acked`, `still_pending`, `digest_archived`, `message` |
 | `search_articles` | `query`, `days?` (14), `limit?` (20) | Volltexttreffer (SQLite FTS5) inkl. Status |
 
@@ -244,6 +288,11 @@ sind ausdrücklich unerwünscht. oxwire bringt deshalb einen minimalen **OAuth-2
 - Trennen in der UI widerruft sofort alle Tokens eines Clients.
 - Die UI ist zusätzlich gegen Cross-Site-POSTs geschützt (`Sec-Fetch-Site`/`Origin`-Prüfung), weil Browser Basic-Auth-Daten auch bei fremden Formularen mitschicken.
 - Der MCP-Transport prüft den `Host`-Header (Schutz gegen DNS-Rebinding).
+- Reader-API: Das Passwort wird von oxwire erzeugt (144 Bit) und nur als Hash gespeichert, ebenso die
+  Sitzungstokens der Apps. Ein neues Passwort oder *Deaktivieren* meldet alle Apps sofort ab. Die API kann
+  Feeds und Gelesen-Status ändern, aber keine Themen, Einstellungen, Digests oder OAuth-Clients.
+- Vorschaubilder und Bilder im Artikeltext lädt der Browser direkt von den Nachrichtenseiten
+  (`referrerpolicy=no-referrer`); die CSP erlaubt dafür `img-src https:`.
 
 ---
 
@@ -263,7 +312,8 @@ Tests:
 - `tests/mcp_oauth.rs`: End-to-End-OAuth-Flow wie bei claude.ai und anschließende MCP-Toolaufrufe, Refresh-Rotation, Widerruf
 - `tests/opml.rs`: OPML-Import (verschachtelte Ordner, Kategorien, Duplikate, ungültige URLs) und Export-Roundtrip
 - `tests/poller.rs`: Abruf gegen einen lokalen Mock-Server (ETag/304, Dedup, Fehlerzähler, Backoff), Volltextsuche
-- `tests/ui.rs`: Alle Seiten, Escaping, CSRF, htmx-Verhalten, Settings, Atom-Feed
+- `tests/ui.rs`: Alle Seiten, Escaping, CSRF, htmx-Verhalten, Settings, Atom-Feed, Sprachwahl, Lesen/Markieren
+- `tests/greader.rs`: Google-Reader-API wie bei einem App-Sync (Login, Abos, Zähler, IDs mit Paging, Inhalte, Gelesen/Gemerkt, Ordner, Abos verwalten)
 
 ---
 
@@ -278,8 +328,9 @@ src/
 ├── digest/          DigestService (Batch/Ack/Auto-Ack/Housekeeping), provider.rs
 ├── mcp.rs           rmcp-Server mit den vier Tools (zustandslos)
 ├── auth/            Bearer-Middleware, OAuth-Server
+├── greader.rs       Google-Reader-API für Reader-Apps
 ├── opml.rs          Import/Export
-└── web/             Router, Seiten, Atom-Feed, Markdown-Rendering
+└── web/             Router, Seiten, Sprachen (i18n.rs, tr.rs), Atom-Feed, Markdown-Rendering
 migrations/          SQLite-Schema
 templates/, static/  askama-Templates, CSS, htmx (eingebettet ins Binary)
 ```
@@ -292,5 +343,5 @@ getrennt; die fasst die KI zusammen.
 implementiert `digest::provider::DigestProvider` (`generate(topics, articles) -> Markdown`).
 `provider::run_provider` erledigt den Rest: Batch erzeugen, generieren, quittieren mit `source = "internal:…"`.
 Ein Scheduler könnte ihn z. B. starten, wenn die letzte Quittierung länger als X Stunden zurückliegt.
-Volltext-Extraktion, Embeddings und Reader-Sync lassen sich als weitere Schritte im Poller bzw. als
-zusätzliche Tabellen ergänzen, ohne die Batch-Logik zu berühren.
+Volltext-Extraktion (für Feeds, die nur Teaser liefern) und Embeddings lassen sich als weitere Schritte im
+Poller bzw. als zusätzliche Tabellen ergänzen, ohne die Batch-Logik zu berühren.

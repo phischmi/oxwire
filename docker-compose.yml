@@ -59,6 +59,15 @@ services:
       - traefik.http.routers.oxwire-feed.service=oxwire
       - traefik.http.routers.oxwire-feed.priority=100
 
+      # 4) Reader-Apps (Google-Reader-API, z. B. Capy Reader): eigene Anmeldung per
+      #    Benutzername/Passwort aus den oxwire-Einstellungen, daher ohne Basic-Auth.
+      - traefik.http.routers.oxwire-reader.rule=Host(`${OXWIRE_HOST}`) && (Path(`/accounts/ClientLogin`) || PathPrefix(`/reader/api/0/`) || PathPrefix(`/api/greader.php/`))
+      - traefik.http.routers.oxwire-reader.entrypoints=websecure
+      - traefik.http.routers.oxwire-reader.tls=true
+      - traefik.http.routers.oxwire-reader.middlewares=crowdsec@file
+      - traefik.http.routers.oxwire-reader.service=oxwire
+      - traefik.http.routers.oxwire-reader.priority=100
+
 volumes:
   oxwire-data:
 

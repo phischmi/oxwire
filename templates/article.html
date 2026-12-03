@@ -1,0 +1,35 @@
+{% extends "base.html" %}
+{% block content %}
+<div class="reader-nav">
+  <a class="btn sm ghost" href="{{ back }}">← {{ t.back_to_list }}</a>
+  <span class="spacer"></span>
+  {% if let Some(id) = newer %}<a class="btn sm ghost" href="/articles/{{ id }}" rel="prev" title="{{ t.newer }}">↑</a>{% endif %}
+  {% if let Some(id) = older %}<a class="btn sm ghost" href="/articles/{{ id }}" rel="next" title="{{ t.older }}">↓</a>{% endif %}
+  {% if let Some(id) = next_unread %}<a class="btn sm" href="/articles/{{ id }}">{{ t.next_unread }} →</a>{% endif %}
+</div>
+
+<article class="card reader">
+  <div class="article-meta">
+    <a class="muted" href="/articles?feed={{ a.feed_id }}&amp;view=all">{{ a.feed }}</a> ·
+    <span title="{{ a.when_abs }}">{{ a.when_abs }}</span>
+    {% if let Some(au) = author %} · {{ au }}{% endif %}
+    {% if a.status == "open" %} · <span class="badge accent" title="{{ t.badge_open_hint }}">{{ t.badge_open }}</span>{% else if !a.reason.is_empty() %} · <span class="badge" title="{{ t.badge_acked_hint }}">{{ a.reason }}</span>{% endif %}
+  </div>
+  <h1 class="reader-title">{% if let Some(u) = a.url %}<a href="{{ u }}" target="_blank" rel="noopener noreferrer">{{ a.title }}</a>{% else %}{{ a.title }}{% endif %}</h1>
+  {% if show_hero %}{% if let Some(img) = a.image %}<img class="hero" src="{{ img }}" alt="" referrerpolicy="no-referrer">{% endif %}{% endif %}
+  <div class="prose">
+    {% if let Some(h) = content %}{{ h|safe }}{% else %}<p>{{ a.summary }}</p>{% endif %}
+  </div>
+  <div class="form-actions mt">
+    {% if let Some(u) = a.url %}<a class="btn primary" href="{{ u }}" target="_blank" rel="noopener noreferrer">{{ t.open_original }} ↗</a>{% endif %}
+    <form method="post" action="/articles/{{ a.id }}/read" class="inline">
+      <input type="hidden" name="value" value="0"><input type="hidden" name="back" value="{{ back }}">
+      <button type="submit">{{ t.mark_unread }}</button>
+    </form>
+    <form method="post" action="/articles/{{ a.id }}/star" class="inline">
+      <input type="hidden" name="value" value="{% if a.starred %}0{% else %}1{% endif %}"><input type="hidden" name="back" value="/articles/{{ a.id }}">
+      <button type="submit" {% if a.starred %}class="starred"{% endif %}>{% if a.starred %}★ {{ t.unstar }}{% else %}☆ {{ t.star }}{% endif %}</button>
+    </form>
+  </div>
+</article>
+{% endblock %}

@@ -13,6 +13,14 @@
 
 pub mod provider;
 
+/// SQL condition for "a digest run still has to cover this article" on
+/// `articles a`; `?1` is the `skip_read` setting (0/1).
+macro_rules! pending_sql {
+    () => {
+        "a.status = 'open' AND (?1 = 0 OR a.read_at IS NULL)"
+    };
+}
+
 use std::sync::Arc;
 
 use anyhow::Result;
@@ -50,6 +58,9 @@ pub struct PendingArticle {
     /// Teaser/summary from the feed, HTML stripped and shortened.
     pub summary: String,
     pub url: Option<String>,
+    /// Preview image from the feed, if any. Only use it if the digest format supports images.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub image_url: Option<String>,
     /// Publication date (RFC 3339, UTC) if the feed provides one.
     pub published_at: Option<String>,
 }
@@ -104,6 +115,7 @@ struct PendingRow {
     title: String,
     summary: String,
     url: Option<String>,
+    image_url: Option<String>,
     published_at: Option<i64>,
 }
 
@@ -143,21 +155,27 @@ impl DigestService {
         let teaser = settings.teaser_chars as usize;
 
         let mut tx = db::begin_write(&self.db).await?;
-        let total_pending: i64 =
-            sqlx::query_scalar("SELECT count(*) FROM articles WHERE status = 'open'")
-                .fetch_one(&mut *tx)
-                .await?;
-        let rows: Vec<PendingRow> = sqlx::query_as(
+        let skip_read = settings.skip_read;
+        let total_pending: i64 = sqlx::query_scalar(concat!(
+            "SELECT count(*) FROM articles a WHERE ",
+            pending_sql!()
+        ))
+        .bind(skip_read)
+        .fetch_one(&mut *tx)
+        .await?;
+        let rows: Vec<PendingRow> = sqlx::query_as(concat!(
             "SELECT a.id,
                     coalesce(nullif(f.custom_title, ''), nullif(f.title, ''), f.url) AS feed_name,
-                    t.name AS topic_name, a.title, a.summary, a.url, a.published_at
+                    t.name AS topic_name, a.title, a.summary, a.url, a.image_url, a.published_at
              FROM articles a
              JOIN feeds f ON f.id = a.feed_id
              LEFT JOIN topics t ON t.id = f.default_topic_id
-             WHERE a.status = 'open'
-             ORDER BY a.first_seen_at, a.id
-             LIMIT ?",
-        )
+             WHERE ",
+            pending_sql!(),
+            " ORDER BY a.first_seen_at, a.id
+             LIMIT ?2"
+        ))
+        .bind(skip_read)
         .bind(limit)
         .fetch_all(&mut *tx)
         .await?;
@@ -199,6 +217,7 @@ impl DigestService {
                 title: r.title,
                 summary: truncate(&r.summary, teaser),
                 url: r.url,
+                image_url: r.image_url,
                 published_at: r.published_at.map(ts_rfc3339),
             })
             .collect();
@@ -233,7 +252,7 @@ impl DigestService {
 
         let Some(batch) = batch else {
             tx.commit().await?;
-            let still_pending = db::articles::count_open(&self.db).await?;
+            let still_pending = self.count_pending().await?;
             warn!(%batch_id, "ack for unknown batch");
             return Ok(AckOutcome {
                 status: AckStatus::UnknownBatch,
@@ -270,7 +289,7 @@ impl DigestService {
                 digest_archived = true;
             }
             tx.commit().await?;
-            let still_pending = db::articles::count_open(&self.db).await?;
+            let still_pending = self.count_pending().await?;
             return Ok(AckOutcome {
                 status: AckStatus::AlreadyAcknowledged,
                 batch_id: batch_id.to_string(),
@@ -312,7 +331,7 @@ impl DigestService {
             .await?;
         tx.commit().await?;
 
-        let still_pending = db::articles::count_open(&self.db).await?;
+        let still_pending = self.count_pending().await?;
         let already_acked = members - acked_now;
         info!(%batch_id, acked_now, already_acked, still_pending, digest = digest_id.is_some(), "batch acknowledged");
         Ok(AckOutcome {
@@ -332,6 +351,19 @@ impl DigestService {
                 format!("{acked_now} Artikel quittiert. Keine offenen Artikel mehr.")
             },
         })
+    }
+
+    /// Articles a digest run would still get: open, and unread if read
+    /// articles are skipped.
+    pub async fn count_pending(&self) -> Result<i64> {
+        let skip = self.settings().await?.skip_read;
+        Ok(sqlx::query_scalar(concat!(
+            "SELECT count(*) FROM articles a WHERE ",
+            pending_sql!()
+        ))
+        .bind(skip)
+        .fetch_one(&self.db)
+        .await?)
     }
 
     /// Acknowledge all open articles older than `days` (by first_seen_at).
@@ -380,7 +412,9 @@ impl DigestService {
         .await?
         .rows_affected();
         let articles_pruned =
-            sqlx::query("DELETE FROM articles WHERE status = 'acked' AND first_seen_at < ?")
+            sqlx::query(
+                "DELETE FROM articles WHERE status = 'acked' AND starred_at IS NULL AND first_seen_at < ?",
+            )
                 .bind(now - s.retention_days * 86_400)
                 .execute(&self.db)
                 .await?
@@ -412,15 +446,18 @@ impl DigestService {
 
     /// Status figures for the dashboard.
     pub async fn status(&self) -> Result<Status> {
-        let open = db::articles::count_open(&self.db).await?;
+        let open = self.count_pending().await?;
         let (last_ack, last_batch): (Option<i64>, Option<i64>) =
             sqlx::query_as("SELECT max(acked_at), max(created_at) FROM batches")
                 .fetch_one(&self.db)
                 .await?;
-        let oldest_open: Option<i64> =
-            sqlx::query_scalar("SELECT min(first_seen_at) FROM articles WHERE status = 'open'")
-                .fetch_one(&self.db)
-                .await?;
+        let oldest_open: Option<i64> = sqlx::query_scalar(concat!(
+            "SELECT min(first_seen_at) FROM articles a WHERE ",
+            pending_sql!()
+        ))
+        .bind(self.settings().await?.skip_read)
+        .fetch_one(&self.db)
+        .await?;
         let last_digest: Option<i64> = sqlx::query_scalar("SELECT max(created_at) FROM digests")
             .fetch_one(&self.db)
             .await?;

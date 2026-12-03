@@ -1,6 +1,8 @@
 //! HTTP routing: UI, OAuth, MCP, health, static assets.
 
+pub mod i18n;
 pub mod pages;
+pub mod tr;
 pub mod views;
 
 use axum::{
@@ -64,7 +66,7 @@ pub fn router(state: AppState, shutdown: CancellationToken) -> Router {
         .layer(SetResponseHeaderLayer::overriding(
             header::CONTENT_SECURITY_POLICY,
             HeaderValue::from_static(
-                "default-src 'self'; img-src 'self' data:; style-src 'self'; script-src 'self'; \
+                "default-src 'self'; img-src 'self' data: https:; style-src 'self'; script-src 'self'; \
                  frame-ancestors 'none'; form-action 'self' https:; base-uri 'none'",
             ),
         ))
@@ -76,6 +78,7 @@ pub fn router(state: AppState, shutdown: CancellationToken) -> Router {
     Router::new()
         .merge(mcp_routes)
         .merge(oauth_public)
+        .merge(crate::greader::router(state.clone()))
         .merge(ui)
         .route("/healthz", get(healthz))
         .route("/feed/{token}/digests.atom", get(pages::digest_atom))
