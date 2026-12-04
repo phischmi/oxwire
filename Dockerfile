@@ -52,7 +52,8 @@ RUN mkdir -p /rootfs/etc/ssl/certs /rootfs/tmp /rootfs/data \
 # runtime image needs nothing but CA certificates.
 FROM scratch
 LABEL org.opencontainers.image.title="oxwire" \
-      org.opencontainers.image.description="Self-hosted RSS aggregator with an MCP interface for AI digests"
+      org.opencontainers.image.description="Self-hosted RSS aggregator with an MCP interface for AI digests" \
+      org.opencontainers.image.licenses="AGPL-3.0-or-later"
 
 COPY --from=builder /rootfs/ /
 COPY --from=builder /oxwire /oxwire

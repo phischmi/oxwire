@@ -136,3 +136,8 @@ CI runs `cargo fmt --check`, `cargo clippy -D warnings` and `cargo test` on ever
 container image (`:main` for the main branch, `:X.Y.Z` and `:latest` for release tags). Technical details
 live next to the code: module docs in `src/`, configuration in `.env.example`, deployment in
 `docker-compose.yml` and `Dockerfile`.
+
+## License
+
+[GNU AGPL v3.0 or later](LICENSE). You can use, change and share oxwire freely. If you run a modified
+version as a service for others, you have to offer them its source code.

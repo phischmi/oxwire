@@ -1,0 +1,106 @@
+<!doctype html><html><head><meta charset="utf-8"><style>
+<!-- Source of docs/social-preview.png (1280x640). Render with a headless browser at 1280x640, e.g. Playwright, with the Inter font installed. -->
+*{box-sizing:border-box;margin:0;padding:0}
+html,body{width:1280px;height:640px;overflow:hidden}
+body{font-family:Inter,sans-serif;color:#e9ecf5;position:relative;
+ background:
+  radial-gradient(700px 520px at 8% 0%, rgba(59,91,219,.42), transparent 70%),
+  radial-gradient(640px 520px at 100% 100%, rgba(156,54,181,.38), transparent 70%),
+  radial-gradient(420px 300px at 62% 50%, rgba(124,149,255,.16), transparent 70%),
+  #0b0d16;}
+.dots{position:absolute;inset:0;background-image:radial-gradient(rgba(255,255,255,.07) 1px, transparent 1.4px);background-size:22px 22px;
+ -webkit-mask-image:linear-gradient(90deg, rgba(0,0,0,.9), rgba(0,0,0,.25) 55%, rgba(0,0,0,.6));}
+.left{position:absolute;left:76px;top:78px;width:600px}
+.brand{display:flex;align-items:center;gap:20px}
+.brand svg{width:78px;height:78px;filter:drop-shadow(0 6px 24px rgba(124,149,255,.45))}
+.brand span{font-family:"Inter Display",Inter;font-weight:800;font-size:76px;letter-spacing:-2.5px;color:#fff}
+h1{margin-top:40px;font-family:"Inter Display",Inter;font-weight:700;font-size:50px;line-height:1.08;letter-spacing:-1.2px;color:#f3f5fb}
+h1 em{font-style:normal;background:linear-gradient(90deg,#8ea4ff,#c77dde);-webkit-background-clip:text;color:transparent}
+p.sub{margin-top:20px;font-size:21px;line-height:1.5;color:#a3abc2;width:540px}
+p.sub b{color:#dfe4f3;font-weight:600}
+.chips{position:absolute;left:76px;bottom:70px;display:flex;gap:10px}
+.chip{font-size:16.5px;font-weight:600;color:#dfe4f3;padding:8px 15px;border-radius:999px;background:rgba(255,255,255,.06);border:1px solid rgba(255,255,255,.12)}
+.chip.r{color:#ffb38a;border-color:rgba(255,150,100,.35);background:rgba(255,130,70,.08)}
+/* illustration */
+.feeds{position:absolute;left:700px;top:150px;display:flex;flex-direction:column;gap:14px}
+.feed{width:170px;height:46px;border-radius:12px;background:rgba(255,255,255,.055);border:1px solid rgba(255,255,255,.1);display:flex;align-items:center;gap:10px;padding:0 12px}
+.feed i{width:22px;height:22px;border-radius:6px;flex:none;background:linear-gradient(135deg,#ff9a4d,#f0603a);position:relative}
+.feed i{display:flex;align-items:center;justify-content:center}
+.feed .l{flex:1;display:flex;flex-direction:column;gap:6px}
+.feed .l s{display:block;height:6px;border-radius:3px;background:rgba(255,255,255,.28)}
+.feed .l s+s{width:62%;background:rgba(255,255,255,.14)}
+svg.flow{position:absolute;left:870px;top:150px;width:110px;height:340px}
+.card{position:absolute;left:965px;top:50%;transform:translateY(-50%);width:270px;border-radius:20px;background:#f7f8fb;color:#1b1f2a;padding:20px 18px;
+ box-shadow:0 30px 80px rgba(0,0,0,.55),0 0 0 1px rgba(255,255,255,.25), 0 0 60px rgba(124,149,255,.25)}
+.card .meta{font-size:10.5px;font-weight:600;color:#7a8299;letter-spacing:.3px;text-transform:uppercase}
+.card .t{margin-top:6px;font-family:"Inter Display",Inter;font-size:19px;font-weight:700;line-height:1.15;letter-spacing:-.3px}
+.card .sec{margin-top:14px;font-size:10px;font-weight:700;color:#3b5bdb;letter-spacing:1.2px;padding-bottom:6px;border-bottom:1.5px solid #e2e7fb}
+.story{margin-top:10px;border-radius:12px;background:#fff;box-shadow:0 1px 3px rgba(20,30,60,.12);overflow:hidden}
+.story .img{height:78px}
+.story .b{padding:9px 11px 11px}
+.story h4{font-size:12.5px;font-weight:700;line-height:1.25}
+.story .x{margin-top:6px;display:flex;flex-direction:column;gap:4px}
+.story .x s{display:block;height:5px;border-radius:3px;background:#dde1ea}
+.story .x s:last-child{width:70%}
+.src{margin-top:8px;display:flex;gap:5px}
+.src u{text-decoration:none;font-size:8.5px;font-weight:600;color:#5d6680;background:#eef0f5;border-radius:99px;padding:3px 7px}
+.row{display:flex;gap:8px}
+.row .story{flex:1}
+.row .story .img{height:52px}
+.i1{background:linear-gradient(180deg,#2c3f8a,#6d8fe0);position:relative}
+.i1::after{content:"";position:absolute;inset:auto 0 0 0;height:46px;background:
+ linear-gradient(#1c2650,#1c2650) 6px 14px/22px 32px no-repeat,
+ linear-gradient(#1c2650,#1c2650) 32px 0/26px 46px no-repeat,
+ linear-gradient(#1c2650,#1c2650) 62px 20px/18px 26px no-repeat,
+ linear-gradient(#1c2650,#1c2650) 84px 8px/28px 38px no-repeat,
+ linear-gradient(#1c2650,#1c2650) 116px 24px/20px 22px no-repeat,
+ linear-gradient(#1c2650,#1c2650) 140px 4px/24px 42px no-repeat,
+ linear-gradient(#1c2650,#1c2650) 168px 18px/30px 28px no-repeat,
+ linear-gradient(#1c2650,#1c2650) 202px 10px/22px 36px no-repeat}
+.i2{background:linear-gradient(160deg,#1c6b58,#3fb896)}
+.i3{background:linear-gradient(180deg,#3a2a5c 0%,#c9694a 100%)}
+.mini{margin-top:9px;display:flex;gap:10px;align-items:center;background:#fff;border-radius:12px;padding:8px;box-shadow:0 1px 3px rgba(20,30,60,.12)}
+.mini .th{width:54px;height:40px;border-radius:8px;flex:none}
+.mini h4{font-size:11.5px;font-weight:700;line-height:1.25}
+.mini .x{margin-top:5px}.mini .x s{display:block;height:5px;width:80%;border-radius:3px;background:#dde1ea}
+.i4{background:radial-gradient(circle at 60% 45%,#fff 0 2px,transparent 3px),radial-gradient(circle at 30% 70%,#ffffffaa 0 1.5px,transparent 2px),radial-gradient(ellipse at 50% 50%,#b48cff 0,#4a2a8a 45%,#120a2e 100%)}
+.tag{position:absolute;font-size:12px;font-weight:700;letter-spacing:1px;color:#c7d1ff;padding:6px 10px;border-radius:9px;background:rgba(59,91,219,.25);border:1px solid rgba(142,164,255,.45)}
+</style></head><body>
+<div class="dots"></div>
+<div class="left">
+  <div class="brand"><svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 64 64"><defs><linearGradient id="lg" gradientUnits="userSpaceOnUse" x1="6" y1="6" x2="58" y2="58"><stop offset="0" stop-color="#3b5bdb"/><stop offset="1" stop-color="#9c36b5"/></linearGradient></defs><path d="M3.2 8.2 L3.7 9.1 L4.1 10.1 L4.4 11.0 L4.8 11.9 L5.1 12.8 L5.3 13.7 L5.6 14.6 L5.8 15.5 L6.0 16.4 L6.1 17.3 L6.2 18.2 L6.4 19.1 L6.5 20.0 L6.5 20.9 L6.6 21.9 L6.6 22.8 L6.6 23.8 L6.6 24.8 L6.6 25.8 L6.6 26.9 L6.6 28.0 L6.5 29.1 L6.5 30.3 L6.4 31.5 L6.4 33.5 L6.6 35.5 L6.9 37.5 L7.3 39.5 L8.0 41.4 L8.8 43.3 L9.7 45.1 L10.8 46.9 L12.0 48.5 L13.3 50.1 L14.8 51.6 L16.4 52.9 L18.1 54.1 L19.9 55.2 L21.8 56.1 L23.7 56.8 L25.8 57.5 L27.8 57.9 L29.9 58.2 L32.0 58.3 L34.1 58.2 L36.2 57.9 L38.2 57.5 L40.3 56.8 L42.2 56.1 L44.1 55.2 L45.9 54.1 L47.6 52.9 L49.2 51.6 L50.7 50.1 L52.0 48.5 L53.2 46.9 L54.3 45.1 L55.2 43.3 L56.0 41.4 L56.7 39.5 L57.1 37.5 L57.4 35.5 L57.6 33.5 L57.6 31.5 L57.5 30.3 L57.5 29.1 L57.4 28.0 L57.4 26.9 L57.4 25.8 L57.4 24.8 L57.4 23.8 L57.4 22.8 L57.4 21.9 L57.5 20.9 L57.5 20.0 L57.6 19.1 L57.8 18.2 L57.9 17.3 L58.0 16.4 L58.2 15.5 L58.4 14.6 L58.7 13.7 L58.9 12.8 L59.2 11.9 L59.6 11.0 L59.9 10.1 L60.3 9.1 L60.8 8.2 L60.8 8.2 L61.0 7.8 L61.0 7.3 L60.9 6.9 L60.8 6.5 L60.5 6.2 L60.1 5.9 L59.7 5.8 L59.3 5.7 L58.9 5.8 L58.5 6.0 L58.2 6.2 L57.9 6.6 L57.9 6.6 L57.3 7.5 L56.7 8.5 L56.2 9.5 L55.7 10.4 L55.2 11.4 L54.8 12.3 L54.4 13.3 L54.0 14.3 L53.7 15.2 L53.4 16.2 L53.1 17.2 L52.9 18.2 L52.6 19.2 L52.4 20.3 L52.3 21.3 L52.1 22.3 L51.9 23.4 L51.8 24.5 L51.7 25.6 L51.6 26.7 L51.5 27.9 L51.4 29.0 L51.4 30.2 L51.3 31.4 L51.1 33.0 L50.9 34.4 L50.5 35.9 L50.0 37.3 L49.4 38.7 L48.7 40.0 L47.9 41.2 L47.1 42.4 L46.1 43.5 L45.1 44.5 L44.0 45.5 L42.8 46.3 L41.6 47.1 L40.3 47.7 L39.0 48.3 L37.6 48.7 L36.2 49.1 L34.8 49.3 L33.4 49.5 L32.0 49.5 L30.6 49.5 L29.2 49.3 L27.8 49.1 L26.4 48.7 L25.0 48.3 L23.7 47.7 L22.4 47.1 L21.2 46.3 L20.0 45.5 L18.9 44.5 L17.9 43.5 L16.9 42.4 L16.1 41.2 L15.3 40.0 L14.6 38.7 L14.0 37.3 L13.5 35.9 L13.1 34.4 L12.9 33.0 L12.7 31.4 L12.6 30.2 L12.6 29.0 L12.5 27.9 L12.4 26.7 L12.3 25.6 L12.2 24.5 L12.1 23.4 L11.9 22.3 L11.7 21.3 L11.6 20.3 L11.4 19.2 L11.1 18.2 L10.9 17.2 L10.6 16.2 L10.3 15.2 L10.0 14.3 L9.6 13.3 L9.2 12.3 L8.8 11.4 L8.3 10.4 L7.8 9.5 L7.3 8.5 L6.7 7.5 L6.1 6.6 L6.1 6.6 L5.8 6.2 L5.5 6.0 L5.1 5.8 L4.7 5.7 L4.3 5.8 L3.9 5.9 L3.5 6.2 L3.2 6.5 L3.1 6.9 L3.0 7.3 L3.0 7.8 L3.2 8.2ZM19.5 25.7 L18.9 26.9 L18.3 28.2 L18.0 29.5 L17.7 31.0 L17.7 32.4 L17.7 33.8 L18.0 35.3 L18.3 36.7 L18.9 38.1 L19.5 39.4 L20.3 40.6 L21.3 41.8 L22.3 42.9 L23.5 43.8 L24.8 44.6 L26.1 45.3 L27.5 45.8 L29.0 46.2 L30.5 46.5 L32.0 46.6 L33.5 46.5 L35.0 46.2 L36.5 45.8 L37.9 45.3 L39.2 44.6 L40.5 43.8 L41.7 42.9 L42.7 41.8 L43.7 40.6 L44.5 39.4 L45.1 38.1 L45.7 36.7 L46.0 35.3 L46.3 33.8 L46.3 32.4 L46.3 31.0 L46.0 29.5 L45.7 28.2 L45.1 26.9 L44.5 25.7 L44.5 25.7 L44.3 25.3 L44.0 25.0 L43.6 24.8 L43.1 24.6 L42.7 24.6 L42.3 24.7 L41.9 25.0 L41.5 25.3 L41.3 25.7 L41.2 26.1 L41.2 26.6 L41.3 27.0 L41.3 27.0 L41.6 28.1 L41.8 29.1 L41.8 30.1 L41.8 31.1 L41.7 32.1 L41.5 33.0 L41.2 34.0 L40.8 34.8 L40.4 35.7 L39.8 36.5 L39.3 37.2 L38.6 37.8 L37.9 38.4 L37.1 38.9 L36.4 39.4 L35.5 39.8 L34.7 40.1 L33.8 40.3 L32.9 40.4 L32.0 40.4 L31.1 40.4 L30.2 40.3 L29.3 40.1 L28.5 39.8 L27.6 39.4 L26.9 38.9 L26.1 38.4 L25.4 37.8 L24.7 37.2 L24.2 36.5 L23.6 35.7 L23.2 34.8 L22.8 34.0 L22.5 33.0 L22.3 32.1 L22.2 31.1 L22.2 30.1 L22.2 29.1 L22.4 28.1 L22.7 27.0 L22.7 27.0 L22.8 26.6 L22.8 26.1 L22.7 25.7 L22.5 25.3 L22.1 25.0 L21.7 24.7 L21.3 24.6 L20.9 24.6 L20.4 24.8 L20.0 25.0 L19.7 25.3 L19.5 25.7Z" fill="url(#lg)"/><circle cx="32.00" cy="31.45" r="5.69" fill="url(#lg)"/></svg><span>oxwire</span></div>
+  <h1>Your feeds, distilled<br>into <em>one daily digest.</em></h1>
+  <p class="sub">A self-hosted RSS reader. <b>Claude</b> reads the news over <b>MCP</b> and writes the digest. oxwire adds pictures, sources and layout.</p>
+</div>
+<div class="chips"><span class="chip r">Rust</span><span class="chip">~5 MB image</span><span class="chip">~20 MB RAM</span><span class="chip">amd64 · arm64</span><span class="chip">Google Reader API</span></div>
+
+<div class="feeds">
+  <div class="feed" style="opacity:.95"><i><svg viewBox="0 0 24 24" width="14" height="14"><circle cx="5" cy="19" r="2.4" fill="#fff"/><path d="M3 11a10 10 0 0 1 10 10M3 4a17 17 0 0 1 17 17" stroke="#fff" stroke-width="3" fill="none" stroke-linecap="round"/></svg></i><div class="l"><s></s><s></s></div></div>
+  <div class="feed" style="opacity:.8"><i><svg viewBox="0 0 24 24" width="14" height="14"><circle cx="5" cy="19" r="2.4" fill="#fff"/><path d="M3 11a10 10 0 0 1 10 10M3 4a17 17 0 0 1 17 17" stroke="#fff" stroke-width="3" fill="none" stroke-linecap="round"/></svg></i><div class="l"><s></s><s></s></div></div>
+  <div class="feed" style="opacity:.95"><i><svg viewBox="0 0 24 24" width="14" height="14"><circle cx="5" cy="19" r="2.4" fill="#fff"/><path d="M3 11a10 10 0 0 1 10 10M3 4a17 17 0 0 1 17 17" stroke="#fff" stroke-width="3" fill="none" stroke-linecap="round"/></svg></i><div class="l"><s></s><s></s></div></div>
+  <div class="feed" style="opacity:.7"><i><svg viewBox="0 0 24 24" width="14" height="14"><circle cx="5" cy="19" r="2.4" fill="#fff"/><path d="M3 11a10 10 0 0 1 10 10M3 4a17 17 0 0 1 17 17" stroke="#fff" stroke-width="3" fill="none" stroke-linecap="round"/></svg></i><div class="l"><s></s><s></s></div></div>
+  <div class="feed" style="opacity:.85"><i><svg viewBox="0 0 24 24" width="14" height="14"><circle cx="5" cy="19" r="2.4" fill="#fff"/><path d="M3 11a10 10 0 0 1 10 10M3 4a17 17 0 0 1 17 17" stroke="#fff" stroke-width="3" fill="none" stroke-linecap="round"/></svg></i><div class="l"><s></s><s></s></div></div>
+  <div class="feed" style="opacity:.55"><i><svg viewBox="0 0 24 24" width="14" height="14"><circle cx="5" cy="19" r="2.4" fill="#fff"/><path d="M3 11a10 10 0 0 1 10 10M3 4a17 17 0 0 1 17 17" stroke="#fff" stroke-width="3" fill="none" stroke-linecap="round"/></svg></i><div class="l"><s></s><s></s></div></div>
+</div>
+<svg class="flow" viewBox="0 0 110 340">
+  <defs><linearGradient id="fl" x1="0" x2="1"><stop offset="0" stop-color="#7c95ff" stop-opacity=".15"/><stop offset="1" stop-color="#b97de0" stop-opacity=".9"/></linearGradient></defs>
+  <g fill="none" stroke="url(#fl)" stroke-width="2.2" stroke-linecap="round">
+    <path d="M0 23 C 55 23, 55 170, 108 170"/><path d="M0 83 C 55 83, 55 170, 108 170"/><path d="M0 143 C 55 143, 55 170, 108 170"/>
+    <path d="M0 203 C 55 203, 55 170, 108 170"/><path d="M0 263 C 55 263, 55 170, 108 170"/><path d="M0 323 C 55 323, 55 170, 108 170"/>
+  </g>
+</svg>
+<span class="tag" style="left:889px;top:306px">MCP</span>
+
+<div class="card">
+  <div class="meta">Digest · Tuesday morning</div>
+  <div class="t">Budget deal reached, rates on hold</div>
+  <div class="sec">WORLD</div>
+  <div class="story"><div class="img i1"></div><div class="b"><h4>Coalition agrees on next year's budget</h4><div class="x"><s></s><s></s></div><div class="src"><u>Daily Courier ↗</u><u>Byte Report ↗</u></div></div></div>
+  <div class="row">
+    <div class="story"><div class="img i2"></div><div class="b"><h4>Rates on hold</h4><div class="x"><s></s><s></s></div></div></div>
+    <div class="story"><div class="img i3"></div><div class="b"><h4>Night trains</h4><div class="x"><s></s><s></s></div></div></div>
+  </div>
+  <div class="sec" style="margin-top:12px">SCIENCE</div>
+  <div class="mini"><div class="th i4"></div><div><h4>Most distant spiral galaxy found</h4><div class="x"><s></s></div></div></div>
+</div>
+</body></html>
