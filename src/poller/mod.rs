@@ -125,6 +125,13 @@ impl Poller {
     /// Fetch and store one feed. Errors are recorded on the feed and also
     /// returned.
     pub async fn poll_feed(&self, feed: &Feed, auto_ack_days: i64) -> Result<PollResult> {
+        if feed.is_digest() {
+            // oxwire's own digest feed is written on ack, never fetched.
+            return Ok(PollResult {
+                new_articles: 0,
+                not_modified: true,
+            });
+        }
         match self.poll_feed_inner(feed, auto_ack_days).await {
             Ok(r) => Ok(r),
             Err(e) => {

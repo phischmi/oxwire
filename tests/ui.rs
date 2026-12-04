@@ -34,7 +34,7 @@ async fn all_pages_render() {
     let b = s.create_batch(Some(1)).await.unwrap();
     s.ack_batch(
         b.batch_id.as_deref().unwrap(),
-        Some("## Politik\n- x"),
+        Some(&common::digest("Politik", "Meldung", &[1])),
         "mcp",
     )
     .await

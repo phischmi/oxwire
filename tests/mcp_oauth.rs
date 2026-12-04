@@ -364,19 +364,38 @@ async fn oauth_flow_and_mcp_tools() {
     assert_eq!(batch["remaining_after_batch"], 1);
     let batch_id = batch["batch_id"].as_str().unwrap().to_string();
 
+    // An unusable digest is rejected and acknowledges nothing.
+    let (_, r) = mcp(
+        &s,
+        access,
+        50,
+        "tools/call",
+        json!({ "name": "ack_batch",
+        "arguments": { "batch_id": batch_id, "digest": { "sections": [] } } }),
+    )
+    .await;
+    assert_eq!(r["result"]["isError"], json!(true), "{r}");
+    assert!(r.to_string().contains("keine Meldung"), "{r}");
+
     let (_, r) = mcp(
         &s,
         access,
         5,
         "tools/call",
         json!({ "name": "ack_batch",
-        "arguments": { "batch_id": batch_id, "digest_text": "## Politik\n- Test" } }),
+        "arguments": { "batch_id": batch_id, "digest": { "title": "Test",
+            "sections": [{ "topic": "Politik", "items": [{ "headline": "Test",
+            "text": "Text.", "article_ids": [1] }] }] } } }),
     )
     .await;
     let ack = tool_json(&r);
     assert_eq!(ack["status"], "acknowledged");
     assert_eq!(ack["acked_now"], 2);
     assert_eq!(ack["still_pending"], 1);
+    assert!(
+        ack["digest_url"].as_str().unwrap().ends_with("/digests/1"),
+        "{ack}"
+    );
 
     let (_, r) = mcp(
         &s,

@@ -3,6 +3,11 @@ use serde::Serialize;
 
 use super::{Db, now};
 
+/// `feeds.kind` of the feed that carries oxwire's own digests (reader apps).
+pub const KIND_DIGEST: &str = "digest";
+/// Fixed pseudo-URL of the digest feed (never fetched).
+pub const DIGEST_FEED_URL: &str = "oxwire:digests";
+
 #[derive(Debug, Clone, sqlx::FromRow, Serialize)]
 pub struct Feed {
     pub id: i64,
@@ -21,6 +26,8 @@ pub struct Feed {
     pub created_at: i64,
     /// Full-article override: None = global setting, 0 = off, 1 = on.
     pub full_text: Option<i64>,
+    /// "rss" for polled feeds, "digest" for oxwire's own digest feed.
+    pub kind: String,
 }
 
 impl Feed {
@@ -31,6 +38,10 @@ impl Feed {
             .filter(|s| !s.is_empty())
             .or(Some(self.title.as_str()).filter(|s| !s.is_empty()))
             .unwrap_or(&self.url)
+    }
+
+    pub fn is_digest(&self) -> bool {
+        self.kind == KIND_DIGEST
     }
 
     pub fn has_error(&self) -> bool {
@@ -52,24 +63,36 @@ pub struct FeedOverview {
 macro_rules! cols {
     () => {
         "f.id, f.url, f.title, f.custom_title, f.site_url, f.default_topic_id, f.enabled, \
-     f.etag, f.last_modified, f.last_fetched_at, f.last_success_at, f.error_count, f.last_error, f.created_at, f.full_text"
+     f.etag, f.last_modified, f.last_fetched_at, f.last_success_at, f.error_count, f.last_error, f.created_at, f.full_text, f.kind"
     };
 }
 
 pub async fn list(db: &Db) -> Result<Vec<Feed>> {
-    Ok(sqlx::query_as::<_, Feed>(concat!("SELECT ", cols!(), " FROM feeds f ORDER BY lower(coalesce(nullif(f.custom_title, ''), nullif(f.title, ''), f.url))"))
+    Ok(sqlx::query_as::<_, Feed>(concat!("SELECT ", cols!(),  " FROM feeds f WHERE f.kind = 'rss' ORDER BY lower(coalesce(nullif(f.custom_title, ''), nullif(f.title, ''), f.url))"))
     .fetch_all(db)
     .await?)
 }
 
+/// Polled feeds with counts (the digest feed is left out).
 pub async fn overview(db: &Db) -> Result<Vec<FeedOverview>> {
+    overview_inner(db, false).await
+}
+
+/// Like [`overview`], including the digest feed (for reader apps).
+pub async fn overview_all(db: &Db) -> Result<Vec<FeedOverview>> {
+    overview_inner(db, true).await
+}
+
+async fn overview_inner(db: &Db, include_digest: bool) -> Result<Vec<FeedOverview>> {
     Ok(sqlx::query_as::<_, FeedOverview>(concat!("SELECT ", cols!(), ", t.name AS topic_name,
                 (SELECT count(*) FROM articles a WHERE a.feed_id = f.id) AS article_count,
                 (SELECT count(*) FROM articles a WHERE a.feed_id = f.id AND a.status = 'open') AS open_count,
                 (SELECT count(*) FROM articles a WHERE a.feed_id = f.id AND a.read_at IS NULL) AS unread_count
          FROM feeds f LEFT JOIN topics t ON t.id = f.default_topic_id
+         WHERE ?1 OR f.kind = 'rss'
          ORDER BY f.error_count > 0 DESC,
                   lower(coalesce(nullif(f.custom_title, ''), nullif(f.title, ''), f.url))"))
+    .bind(include_digest)
     .fetch_all(db)
     .await?)
 }
@@ -193,7 +216,7 @@ pub async fn due(db: &Db, interval_secs: i64, at: i64) -> Result<Vec<Feed>> {
         "SELECT ",
         cols!(),
         " FROM feeds f
-         WHERE f.enabled = 1 AND (
+         WHERE f.enabled = 1 AND f.kind = 'rss' AND (
             f.last_fetched_at IS NULL OR
             f.last_fetched_at + min(?1 * (1 << min(max(f.error_count - 1, 0), 6)), 86400) <= ?2
          )

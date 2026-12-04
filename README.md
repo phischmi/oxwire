@@ -6,12 +6,14 @@ Selbst gehosteter RSS/Atom-Aggregator mit **MCP-Schnittstelle** für KI-geschrie
 
 oxwire sammelt Artikel aus deinen Feeds und stellt sie über einen MCP-Server bereit. Die Zusammenfassung
 schreibt ein KI-Assistent (z. B. Claude) in geplanten Läufen: Er holt die neuen Artikel, gliedert sie nach
-deinen festen Themen, fasst gleiche Meldungen aus verschiedenen Feeds zusammen, schickt dir den Digest und
-quittiert den Batch anschließend bei oxwire.
+deinen festen Themen und fasst gleiche Meldungen aus verschiedenen Feeds zusammen. Den fertigen Digest gibt er
+strukturiert an oxwire zurück. oxwire gestaltet ihn mit den Bildern und Quellen der Artikel und stellt ihn in
+der Weboberfläche, als Atom-Feed und als Feed „oxwire Digest“ in deiner Reader-App bereit.
 
 - Ein Binary / ein Container: Web-UI, Feed-Poller und MCP-Server teilen sich eine SQLite-DB
 - Artikel auch selbst lesen: in der Weboberfläche (mit Vorschaubildern) oder in Reader-Apps wie Capy Reader
   über die Google-Reader-API. Was du gelesen hast, lässt der Digest auf Wunsch weg.
+- Digest als Karten mit Bildern: Schlagzeile, ein paar Sätze, Quellen. Im Chat kommt nur ein kurzer Hinweis mit Link
 - Eigene Anmeldung (Passwort, Sitzungen), Filterregeln, Tastenkürzel, Feed-Suche per Website-Adresse
 - Oberfläche auf Deutsch oder Englisch
 - Rust (tokio, axum, sqlx, feed-rs, rmcp), UI serverseitig mit askama + htmx, kein JS-Build
@@ -43,7 +45,8 @@ Feeds ──(Poller, alle 30 Min, ETag/Last-Modified)──▶ SQLite ◀── 
                                                       ▼
                                         Claude (geplanter Lauf, 3× täglich)
                                         get_topics → get_pending_articles
-                                        → Digest schreiben & senden → ack_batch
+                                        → Digest strukturieren → ack_batch(digest)
+                                        → kurzer Hinweis mit Link im Chat
 ```
 
 **Batch-/Quittungs-Logik**
@@ -51,7 +54,7 @@ Feeds ──(Poller, alle 30 Min, ETag/Last-Modified)──▶ SQLite ◀── 
 | Schritt | Verhalten |
 |---|---|
 | `get_pending_articles(limit?)` | Erzeugt einen Batch aus den ältesten offenen Artikeln (max. 150, einstellbar) und liefert eine `batch_id`. **Verändert keinen Artikelstatus.** Mehrfache Aufrufe ohne Quittung verbrauchen nichts. |
-| `ack_batch(batch_id, digest_text?)` | Markiert **genau die Artikel dieses Batches** als quittiert. Artikel, die zwischendurch neu kamen, bleiben offen. Optional wird der Digest archiviert. |
+| `ack_batch(batch_id, digest)` | Speichert und veröffentlicht den Digest und markiert **genau die Artikel dieses Batches** als quittiert. Artikel, die zwischendurch neu kamen, bleiben offen. Ist der Digest unbrauchbar (keine Meldung), wird nichts quittiert. |
 | erneutes `ack_batch` | Idempotent: Antwort `already_acknowledged`, nichts ändert sich. |
 | unbekannter Batch | Antwort `unknown_batch` (kein Fehler). Die Artikel bleiben offen. |
 | Auto-Quittierung | Artikel, die länger als X Tage (Standard 3) offen sind, werden automatisch quittiert. So staut sich nach Ausfällen nichts unbegrenzt. |
@@ -318,8 +321,37 @@ claude mcp add --transport http oxwire https://<OXWIRE_HOST>/mcp --header "Autho
 |---|---|---|
 | `get_topics` | – | Themen mit Beschreibung, plus „Sonstiges“ |
 | `get_pending_articles` | `limit?` (1–500) | `batch_id`, `batch_size`, `total_pending`, `remaining_after_batch`, `articles[]` (id, feed, default_topic, title, summary, url, image_url?, published_at), `topics[]`, `next_step` |
-| `ack_batch` | `batch_id`, `digest_text?` (Markdown) | `status` (`acknowledged` / `already_acknowledged` / `unknown_batch`), `acked_now`, `already_acked`, `still_pending`, `digest_archived`, `message` |
+| `ack_batch` | `batch_id`, `digest` (siehe unten) | `status` (`acknowledged` / `already_acknowledged` / `unknown_batch`), `acked_now`, `already_acked`, `still_pending`, `digest_archived`, `digest_url`, `warnings[]`, `message` |
 | `search_articles` | `query`, `days?` (14), `limit?` (20) | Volltexttreffer (SQLite FTS5) inkl. Status |
+
+**Der Digest** ist strukturiert. Die KI liefert den Inhalt, oxwire die Gestaltung:
+
+```json
+{
+  "title": "Haushaltseinigung in Berlin, Zinspause bei der EZB",
+  "intro": "Ein bis drei Sätze Überblick (optional).",
+  "sections": [
+    { "topic": "Politik",
+      "items": [
+        { "headline": "Koalition einigt sich auf Haushalt 2027",
+          "text": "Zwei bis vier Sätze. **Fett** und Absätze sind erlaubt.",
+          "article_ids": [812, 799] } ] } ]
+}
+```
+
+oxwire sortiert die Abschnitte wie deine Themenliste („Sonstiges“ zuletzt) und legt doppelte Themen zusammen.
+Jede Meldung bekommt das Bild des ersten Quellartikels, der eines hat (jedes Bild nur einmal). Alle Artikel
+erscheinen als Quellen. Unbekannte IDs werden ignoriert und in `warnings` genannt. Fehlt eine Überschrift,
+nimmt oxwire den Titel des ersten Artikels. Gespeichert wird ein Schnappschuss: Der Digest bleibt vollständig,
+auch wenn die Artikel nach der Aufbewahrungsfrist gelöscht sind.
+
+Der Digest erscheint an drei Stellen:
+- **Weboberfläche** (`/digests/<id>`): Karten mit Bild, die erste Meldung groß. Die Überschrift öffnet den
+  Artikel in oxwire, die Quellen-Chips das Original.
+- **Reader-App:** Feed „oxwire Digest“ über die Google-Reader-API, jeder Digest ein ungelesener Eintrag.
+  Dieser Feed wird nie abgerufen und taucht nicht in der Feedliste, im OPML-Export, in der Suche oder in
+  Batches auf. Löschst du einen Digest im Archiv, verschwindet auch sein Eintrag.
+- **Atom-Feed** (mit `OXWIRE_DIGEST_FEED_TOKEN`).
 
 Die Server-Instructions und die Tool-Beschreibungen erklären dem Assistenten den Ablauf. Die Antworten
 enthalten Text und `structuredContent`.
@@ -336,10 +368,10 @@ oxwire-Connector. Beispiel-Prompt:
 > 1. Rufe `get_topics` auf.
 > 2. Rufe `get_pending_articles` auf. Ist `batch_id` null, gibt es nichts Neues: Antworte nur „Keine neuen Artikel“ und beende den Lauf.
 > 3. Ordne jeden Artikel anhand seines Inhalts genau einem Thema zu. `default_topic` ist nur ein Hinweis. Was nirgends passt, kommt unter „Sonstiges“.
-> 4. Fasse Meldungen zum selben Ereignis aus verschiedenen Feeds zu einem Punkt zusammen und verlinke alle Quellen.
-> 5. Schreibe den Digest auf Deutsch, gegliedert nach Themen in der Reihenfolge von `get_topics`: pro Punkt eine fett gesetzte Überschrift und 1–2 Sätze. Lass leere Themen weg.
-> 6. Schicke mir den Digest als Push-Benachrichtigung.
-> 7. **Erst nach erfolgreichem Versand:** Rufe `ack_batch` mit der `batch_id` und dem vollständigen Digest als `digest_text` auf.
+> 4. Fasse Meldungen zum selben Ereignis aus verschiedenen Feeds zu einer Meldung zusammen und gib alle ihre Artikel-IDs an, die wichtigste zuerst.
+> 5. Schreibe auf Deutsch: einen Titel aus den zwei, drei wichtigsten Meldungen, einen Überblick in ein bis drei Sätzen und pro Meldung eine eigene Schlagzeile und zwei bis vier sachliche Sätze. Innerhalb eines Themas die wichtigste Meldung zuerst. Keine Links, keine Markdown-Überschriften.
+> 6. Rufe `ack_batch` mit der `batch_id` und dem Digest (`title`, `intro`, `sections`) auf. Wird der Digest abgelehnt, korrigiere ihn und rufe `ack_batch` erneut auf.
+> 7. Antworte mir nur mit einem Satz, dass der Digest da ist, und dem Link aus `digest_url`.
 > 8. Ist `remaining_after_batch` größer als 0, wiederhole die Schritte 2–7.
 
 Das **Dashboard** zeigt groß den Zeitpunkt der letzten Quittierung. Liegt sie länger als 10 Stunden zurück,
@@ -347,8 +379,11 @@ obwohl Artikel offen sind, wird die Karte gelb, ab 20 Stunden rot. Ein still aus
 schnell auf. Zusätzlich siehst du dort, wann die KI zuletzt `get_pending_articles` aufgerufen hat. So erkennst
 du, ob ein Lauf zwar ankommt, aber nicht quittiert.
 
-**Atom-Feed:** Mit `OXWIRE_DIGEST_FEED_TOKEN` gibt es alle archivierten Digests als Feed unter
-`https://<OXWIRE_HOST>/feed/<token>/digests.atom`.
+**Atom-Feed:** Mit `OXWIRE_DIGEST_FEED_TOKEN` gibt es die letzten 30 Digests als Feed unter
+`https://<OXWIRE_HOST>/feed/<token>/digests.atom`. Für Capy & Co. brauchst du ihn nicht: Dort erscheint der
+Feed „oxwire Digest“ von selbst.
+
+Digests aus älteren Versionen (Markdown) werden weiter wie bisher angezeigt.
 
 ---
 
@@ -401,6 +436,7 @@ Tests:
 - `tests/fulltext.rs`: Vollständige Artikel gegen eine Mock-Seite (Schalter und Feed-Einstellung, Bezahlschranke, Fehler, kein Abruf ins lokale Netz, Knopf in der Leseansicht)
 - `tests/login.rs`: Einrichtung mit Code, Anmelden/Abmelden, Rücksprung, offene Maschinen-Endpunkte, htmx, Passwortwechsel, Reset
 - `tests/filters.rs`: Filterregeln (vorhandene und neue Artikel, ganze Wörter, Digest, Trefferzahl, Nur-behalten pro Feed)
+- `tests/digest.rs`: Strukturierter Digest (Reihenfolge, Zusammenlegen, Bilder, unbekannte IDs, Ablehnung ohne Quittung), Digest-Feed für Reader-Apps, Kartenansicht
 - `tests/discover.rs`: Feed per Website-Adresse (verlinkter Feed, Auswahl bei mehreren, übliche Pfade, kein Feed)
 - `tests/greader.rs`: Google-Reader-API wie bei einem App-Sync (Login, Abos, Zähler, IDs mit Paging, Inhalte, Gelesen/Gemerkt, Ordner, Abos verwalten)
 
@@ -415,7 +451,7 @@ src/
 ├── db/              SQL-Zugriff (feeds, articles + FTS5, topics, digests, settings, oauth, filters, ui_sessions)
 ├── poller/          Scheduler-Loop, HTTP (ETag/Last-Modified/Limits), Parsing + Dedup
 ├── fulltext.rs      Vollständige Artikel: Seitenabruf (ohne lokales Netz) + Readability
-├── digest/          DigestService (Batch/Ack/Auto-Ack/Housekeeping), provider.rs
+├── digest/          DigestService (Batch/Ack/Auto-Ack/Housekeeping), doc.rs (Digest-Struktur + Darstellung), provider.rs
 ├── mcp.rs           rmcp-Server mit den vier Tools (zustandslos)
 ├── auth/            Bearer-Middleware, OAuth-Server, Anmeldung der Weboberfläche (login.rs)
 ├── discover.rs      Feed zu einer Website-Adresse finden
@@ -431,7 +467,7 @@ Fragment, http = https, ohne abschließenden Slash). Gleiche Meldungen aus *vers
 getrennt; die fasst die KI zusammen.
 
 **Später – interner LLM-Fallback:** Die gesamte Batch-Logik steckt in `DigestService`. Ein interner Provider
-implementiert `digest::provider::DigestProvider` (`generate(topics, articles) -> Markdown`).
+implementiert `digest::provider::DigestProvider` (`generate(topics, articles) -> DigestInput`).
 `provider::run_provider` erledigt den Rest: Batch erzeugen, generieren, quittieren mit `source = "internal:…"`.
 Ein Scheduler könnte ihn z. B. starten, wenn die letzte Quittierung länger als X Stunden zurückliegt.
 Volltext-Extraktion (für Feeds, die nur Teaser liefern) und Embeddings lassen sich als weitere Schritte im
