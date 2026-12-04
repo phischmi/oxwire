@@ -11,7 +11,7 @@ use axum::{
 use serde::Deserialize;
 
 use super::{
-    i18n::{self, Lang, referer_path},
+    i18n::{Lang, referer_path},
     tr::Tr,
     views,
 };
@@ -26,7 +26,6 @@ use crate::{
 pub fn routes() -> Router<AppState> {
     Router::new()
         .route("/", get(dashboard))
-        .route("/lang/{code}", get(i18n::switch))
         .route("/poll-all", post(poll_all))
         .route("/feeds", get(feeds_page).post(feed_add))
         .route("/feeds/import", post(feeds_import))
@@ -70,11 +69,11 @@ pub struct Flash {
     err: Option<String>,
 }
 
-fn redirect_ok(path: &str, msg: &str) -> Response {
+pub(crate) fn redirect_ok(path: &str, msg: &str) -> Response {
     redirect_msg(path, "ok", msg)
 }
 
-fn redirect_err(path: &str, msg: &str) -> Response {
+pub(crate) fn redirect_err(path: &str, msg: &str) -> Response {
     redirect_msg(path, "err", msg)
 }
 
@@ -1486,6 +1485,9 @@ struct SettingsPage {
     greader_enabled: bool,
     greader_sessions: String,
     new_password: Option<String>,
+    login_enabled: bool,
+    login_sessions: i64,
+    min_password_len: usize,
 }
 
 fn setting_meta(lang: Lang) -> [(&'static str, &'static str, &'static str); 6] {
@@ -1654,6 +1656,9 @@ async fn settings_view(
             },
         },
         new_password,
+        login_enabled: s.cfg.ui_auth == crate::config::UiAuth::Password,
+        login_sessions: db::ui_sessions::count(&s.db).await?,
+        min_password_len: crate::auth::login::MIN_LEN,
     })
 }
 

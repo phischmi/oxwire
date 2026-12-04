@@ -1,6 +1,7 @@
 //! Authentication for the MCP endpoint: OAuth 2.1 (built-in, single user)
 //! plus an optional static bearer token.
 
+pub mod login;
 pub mod oauth;
 
 use axum::{

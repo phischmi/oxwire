@@ -20,6 +20,7 @@ use tower_http::{
 
 use crate::{app::AppState, auth, mcp};
 
+
 /// Cache-busting token for static assets.
 pub const ASSET_VERSION: &str = env!("CARGO_PKG_VERSION");
 
@@ -51,12 +52,29 @@ pub fn router(state: AppState, shutdown: CancellationToken) -> Router {
         .route("/oauth/token", post(auth::oauth::token))
         .layer(RequestBodyLimitLayer::new(64 * 1024));
 
-    // Human-facing endpoints: protected by basic auth at the proxy.
-    let ui = pages::routes()
+    // Human-facing endpoints: behind the built-in login (or a proxy's).
+    let protected = pages::routes()
         .route(
             "/oauth/authorize",
             get(auth::oauth::authorize_get).post(auth::oauth::authorize_post),
         )
+        .route("/settings/password", post(auth::login::change_password))
+        .route("/settings/sessions/revoke", post(auth::login::revoke_sessions))
+        .layer(middleware::from_fn_with_state(
+            state.clone(),
+            auth::login::require_login,
+        ));
+    let ui = protected
+        .route(
+            "/login",
+            get(auth::login::login_get).post(auth::login::login_post),
+        )
+        .route(
+            "/setup",
+            get(auth::login::setup_get).post(auth::login::setup_post),
+        )
+        .route("/logout", post(auth::login::logout))
+        .route("/lang/{code}", get(i18n::switch))
         .layer(middleware::from_fn(htmx_redirect))
         .layer(middleware::from_fn(csrf_guard))
         .layer(SetResponseHeaderLayer::overriding(

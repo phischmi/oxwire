@@ -5,8 +5,10 @@ pub mod digests;
 pub mod feeds;
 pub mod greader;
 pub mod oauth;
+pub mod filters;
 pub mod settings;
 pub mod topics;
+pub mod ui_sessions;
 
 use std::{str::FromStr, time::Duration};
 

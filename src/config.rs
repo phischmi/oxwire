@@ -50,6 +50,17 @@ pub struct Config {
     pub log_json: bool,
     /// Time zone for displaying timestamps in the UI.
     pub timezone: chrono_tz::Tz,
+    /// Who protects the web UI.
+    pub ui_auth: UiAuth,
+}
+
+/// How the web UI is protected.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum UiAuth {
+    /// Built-in login with password and session cookie (default).
+    Password,
+    /// A reverse proxy in front of oxwire handles authentication.
+    Proxy,
 }
 
 fn var(name: &str) -> Option<String> {
@@ -161,6 +172,11 @@ impl Config {
                     .parse()
                     .map_err(|_| anyhow::anyhow!("unknown time zone in OXWIRE_TIMEZONE: {tz}"))?,
             },
+            ui_auth: match var("OXWIRE_UI_AUTH").map(|v| v.to_ascii_lowercase()).as_deref() {
+                None | Some("password") => UiAuth::Password,
+                Some("proxy") => UiAuth::Proxy,
+                Some(other) => bail!("OXWIRE_UI_AUTH must be 'password' or 'proxy' (got {other})"),
+            },
         })
     }
 
@@ -194,7 +210,14 @@ impl Config {
             refresh_token_ttl: Duration::from_secs(180 * 86_400),
             log_json: false,
             timezone: chrono_tz::Europe::Berlin,
+            // Most tests exercise pages, not the login; tests/login.rs switches it on.
+            ui_auth: UiAuth::Proxy,
         }
+    }
+
+    /// Session cookies get the `Secure` flag when served over https.
+    pub fn secure_cookies(&self) -> bool {
+        self.public_url.scheme() == "https"
     }
 
     /// Base URL as string without trailing slash.

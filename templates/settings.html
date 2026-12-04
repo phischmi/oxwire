@@ -34,6 +34,38 @@
   </form>
 </div>
 
+<div class="card" id="login">
+  <h2>{{ t.login_section }}</h2>
+  {% if login_enabled %}
+  <p class="small">{{ t.active_sessions }}: <strong>{{ login_sessions }}</strong></p>
+  <form method="post" action="/settings/password">
+    <input type="text" name="username" value="oxwire" autocomplete="username" hidden>
+    <div class="form-grid">
+      <div>
+        <label for="pw-current">{{ t.current_password }}</label>
+        <input id="pw-current" name="current" type="password" required autocomplete="current-password">
+      </div>
+      <div>
+        <label for="pw-new">{{ t.new_login_password }}</label>
+        <input id="pw-new" name="password" type="password" required minlength="{{ min_password_len }}" autocomplete="new-password">
+      </div>
+      <div>
+        <label for="pw-new2">{{ t.repeat_password }}</label>
+        <input id="pw-new2" name="password2" type="password" required minlength="{{ min_password_len }}" autocomplete="new-password">
+      </div>
+    </div>
+    <div class="form-actions"><button class="primary" type="submit">{{ t.change_password }}</button></div>
+  </form>
+  <div class="form-actions mt">
+    <form method="post" action="/settings/sessions/revoke"><button type="submit" {% if login_sessions < 2 %}disabled{% endif %}>{{ t.logout_others }}</button></form>
+    <form method="post" action="/logout"><button type="submit">{{ t.logout }}</button></form>
+  </div>
+  <p class="hint">{{ t.forgot_password_hint }}</p>
+  {% else %}
+  <p class="muted">{{ t.login_proxy_hint }}</p>
+  {% endif %}
+</div>
+
 <div class="card" id="reader-api">
   <h2>{{ t.reader_apps }}</h2>
   <p>{{ t.reader_apps_intro }}</p>
