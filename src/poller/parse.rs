@@ -361,7 +361,7 @@ pub fn dedup_key(guid: Option<&str>, url: Option<&str>, title: &str, summary: &s
     h.update(title.as_bytes());
     h.update([0]);
     h.update(summary.as_bytes());
-    format!("h:{:x}", h.finalize())
+    format!("h:{}", crate::util::hex(&h.finalize()))
 }
 
 #[cfg(test)]
