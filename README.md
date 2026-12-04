@@ -9,6 +9,8 @@ MCP server. In scheduled runs, the assistant sorts new articles into your topics
 the same story and sends back a structured digest. oxwire lays it out as cards with pictures and sources
 and publishes it in its web UI, as an Atom feed and as a feed in your reader app.
 
+![A digest in oxwire: stories grouped by topic, with pictures and source links](docs/screenshots/digest.png)
+
 - **Digest with pictures:** headlines, a few sentences per story, source links. Pictures come from the
   articles, or from the article page if the feed has none.
 - **Steerable:** fixed topics, free-text preferences ("more local news, sports only for big events")
@@ -20,6 +22,19 @@ and publishes it in its web UI, as an Atom feed and as a feed in your reader app
   discovery from a website address, OPML import/export.
 - **Small:** one static Rust binary with SQLite, a ~5 MB container image, no JavaScript build. UI in
   English and German.
+
+<table>
+  <tr>
+    <td width="40%"><img src="docs/screenshots/dashboard.png" alt="Dashboard with pending and unread counts and the latest digest"></td>
+    <td width="40%"><img src="docs/screenshots/articles.png" alt="Article list with previews and read, star and original actions"></td>
+    <td width="20%"><img src="docs/screenshots/digest-mobile-dark.png" alt="The digest on a phone in dark mode"></td>
+  </tr>
+  <tr>
+    <td align="center">Dashboard</td>
+    <td align="center">Reading</td>
+    <td align="center">Mobile, dark mode</td>
+  </tr>
+</table>
 
 ## How it works
 
