@@ -3,8 +3,10 @@ use serde::Serialize;
 
 use super::{Db, now};
 
-/// Name of the implicit catch-all topic. It is not stored in the DB.
-pub const FALLBACK_TOPIC: &str = "Sonstiges";
+/// Default name of the implicit catch-all topic. The topic is not stored in
+/// the `topics` table; its name can be changed (settings key below).
+pub const DEFAULT_FALLBACK_TOPIC: &str = "Other";
+const FALLBACK_KEY: &str = "fallback_topic";
 pub const FALLBACK_DESCRIPTION: &str =
     "Anything that does not clearly fit one of the other topics.";
 
@@ -81,7 +83,22 @@ pub async fn delete(db: &Db, id: i64) -> Result<()> {
     Ok(())
 }
 
-/// True if the name collides with the implicit fallback topic.
-pub fn is_reserved(name: &str) -> bool {
-    name.trim().eq_ignore_ascii_case(FALLBACK_TOPIC)
+/// Current name of the catch-all topic.
+pub async fn fallback_name(db: &Db) -> Result<String> {
+    let name = super::settings::get_text(db, FALLBACK_KEY).await?;
+    Ok(if name.is_empty() {
+        DEFAULT_FALLBACK_TOPIC.to_string()
+    } else {
+        name
+    })
+}
+
+/// Rename the catch-all topic. The caller checks for collisions.
+pub async fn set_fallback_name(db: &Db, name: &str) -> Result<()> {
+    super::settings::set_text(db, FALLBACK_KEY, name.trim()).await
+}
+
+/// True if `name` is the catch-all topic's name `fallback`.
+pub fn is_reserved(name: &str, fallback: &str) -> bool {
+    name.trim().to_lowercase() == fallback.trim().to_lowercase()
 }

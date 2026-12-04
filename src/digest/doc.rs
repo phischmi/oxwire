@@ -16,7 +16,7 @@ use schemars::JsonSchema;
 use serde::{Deserialize, Serialize};
 
 use crate::{
-    db::{Db, topics::FALLBACK_TOPIC, topics::Topic},
+    db::{Db, topics::Topic},
     text::{collapse_ws, truncate},
 };
 
@@ -40,7 +40,8 @@ pub struct DigestInput {
     /// Optional overview of one to three sentences, shown above all topics.
     #[serde(default)]
     pub intro: Option<String>,
-    /// One entry per topic, using the names from get_topics ("Sonstiges" for the rest).
+    /// One entry per topic, using the names from get_topics (the last one,
+    /// the fallback topic, for everything else).
     /// oxwire orders them like the user's topic list.
     pub sections: Vec<SectionInput>,
 }
@@ -223,9 +224,14 @@ fn is_http(u: &str) -> bool {
 }
 
 /// Check the input, resolve article ids and order the sections like the
-/// user's topic list ("Sonstiges" last). Fails with [`InvalidDigest`] if
+/// user's topic list (the fallback topic last). Fails with [`InvalidDigest`] if
 /// nothing usable is left.
-pub async fn build(db: &Db, input: &DigestInput, topics: &[Topic]) -> Result<Built> {
+pub async fn build(
+    db: &Db,
+    input: &DigestInput,
+    topics: &[Topic],
+    fallback: &str,
+) -> Result<Built> {
     let mut warnings = Vec::new();
 
     // Resolve all referenced articles in one query (not the digest feed itself).
@@ -267,8 +273,8 @@ pub async fn build(db: &Db, input: &DigestInput, topics: &[Topic]) -> Result<Bui
     // then the fallback topic.
     let rank_of = |name: &str, seen: usize| -> (usize, String) {
         let key = name.to_lowercase();
-        if key == FALLBACK_TOPIC.to_lowercase() || key.is_empty() {
-            return (usize::MAX, FALLBACK_TOPIC.to_string());
+        if key == fallback.to_lowercase() || key.is_empty() {
+            return (usize::MAX, fallback.to_string());
         }
         match topics.iter().position(|t| t.name.to_lowercase() == key) {
             Some(i) => (i, topics[i].name.clone()),

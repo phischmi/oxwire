@@ -17,10 +17,7 @@ use tokio_util::sync::CancellationToken;
 
 use crate::{
     config::Config,
-    db::{
-        self,
-        topics::{FALLBACK_DESCRIPTION, FALLBACK_TOPIC},
-    },
+    db::{self, topics::FALLBACK_DESCRIPTION},
     digest::{
         AckOutcome, DigestService, MAX_BATCH, PendingBatch,
         doc::{DigestInput, InvalidDigest},
@@ -40,7 +37,7 @@ for the digest. Follow those preferences when choosing, weighting and wording st
 This call does not change anything; calling it again returns the same articles.
 3. Assign every article to exactly one topic based on its content. The feed's default_topic \
 is only a hint – one feed can deliver articles for many topics. Articles that fit no topic go \
-to \"Sonstiges\". Merge reports about the same story from different feeds into one story and \
+to the fallback topic (the last entry of get_topics). Merge reports about the same story from different feeds into one story and \
 list all their article ids. recent_digests (in the get_pending_articles response) lists the \
 stories of the last digests: do not repeat them; if a story has real news, report only what \
 is new and make clear that it is a follow-up.
@@ -187,7 +184,7 @@ impl OxwireMcp {
             })
             .collect();
         topics.push(TopicInfo {
-            name: FALLBACK_TOPIC.into(),
+            name: db::topics::fallback_name(self.digest.db()).await?,
             description: FALLBACK_DESCRIPTION.into(),
         });
         Ok(topics)
@@ -226,7 +223,7 @@ impl OxwireMcp {
         description = "Step 1 of a digest run. Returns the user's fixed list of topics (name + \
         description) and the user's preferences for the digest. Every article must later be \
         assigned to exactly one of these topics based on its content; anything that does not fit \
-        goes to \"Sonstiges\". Follow the preferences when choosing and weighting stories. \
+        goes to the fallback topic (the last entry). Follow the preferences when choosing and weighting stories. \
         Read-only."
     )]
     pub async fn get_topics(&self) -> Result<Json<TopicsResponse>, String> {

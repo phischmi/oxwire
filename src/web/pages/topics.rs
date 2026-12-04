@@ -17,7 +17,7 @@ pub(super) struct TopicsPage {
     nav: &'static str,
     flash: Flash,
     topics: Vec<TopicVm>,
-    fallback_name: &'static str,
+    fallback_name: String,
     next_order: i64,
 }
 
@@ -66,7 +66,7 @@ pub(super) async fn topics_page(
                 }
             })
             .collect(),
-        fallback_name: db::topics::FALLBACK_TOPIC,
+        fallback_name: db::topics::fallback_name(&s.db).await?,
         next_order,
     })
 }
@@ -80,7 +80,7 @@ pub(super) struct TopicForm {
     sort_order: Option<String>,
 }
 
-pub(super) fn check_topic_name(name: &str, lang: Lang) -> Result<(), String> {
+pub(super) fn check_topic_name(name: &str, fallback: &str, lang: Lang) -> Result<(), String> {
     if name.trim().is_empty() {
         return Err(lang
             .pick(
@@ -97,16 +97,10 @@ pub(super) fn check_topic_name(name: &str, lang: Lang) -> Result<(), String> {
             )
             .into());
     }
-    if db::topics::is_reserved(name) {
+    if db::topics::is_reserved(name, fallback) {
         return Err(match lang {
-            Lang::De => format!(
-                "„{}“ ist immer vorhanden und kann nicht angelegt werden.",
-                db::topics::FALLBACK_TOPIC
-            ),
-            Lang::En => format!(
-                "“{}” always exists and cannot be created.",
-                db::topics::FALLBACK_TOPIC
-            ),
+            Lang::De => format!("„{fallback}“ ist das Auffangthema und immer vorhanden."),
+            Lang::En => format!("“{fallback}” is the catch-all topic and always exists."),
         });
     }
     Ok(())
@@ -124,7 +118,8 @@ pub(super) async fn topic_add(
     lang: Lang,
     Form(f): Form<TopicForm>,
 ) -> AppResult<Response> {
-    if let Err(e) = check_topic_name(&f.name, lang) {
+    let fallback = db::topics::fallback_name(&s.db).await?;
+    if let Err(e) = check_topic_name(&f.name, &fallback, lang) {
         return Ok(redirect_err("/topics", &e));
     }
     if db::topics::find_by_name(&s.db, &f.name).await?.is_some() {
@@ -144,7 +139,8 @@ pub(super) async fn topic_update(
     Path(id): Path<i64>,
     Form(f): Form<TopicForm>,
 ) -> AppResult<Response> {
-    if let Err(e) = check_topic_name(&f.name, lang) {
+    let fallback = db::topics::fallback_name(&s.db).await?;
+    if let Err(e) = check_topic_name(&f.name, &fallback, lang) {
         return Ok(redirect_err("/topics", &e));
     }
     if let Some(other) = db::topics::find_by_name(&s.db, &f.name).await?
@@ -182,5 +178,31 @@ pub(super) async fn topic_delete(
     Ok(redirect_ok(
         "/topics",
         lang.pick("Thema gelöscht.", "Topic deleted."),
+    ))
+}
+
+#[derive(Debug, Deserialize)]
+pub(super) struct FallbackForm {
+    name: String,
+}
+
+/// Rename the catch-all topic.
+pub(super) async fn fallback_rename(
+    State(s): State<AppState>,
+    lang: Lang,
+    Form(f): Form<FallbackForm>,
+) -> AppResult<Response> {
+    let name = f.name.trim();
+    // Same rules as for topics, except that the old name may be kept.
+    if let Err(e) = check_topic_name(name, "", lang) {
+        return Ok(redirect_err("/topics#fallback", &e));
+    }
+    if db::topics::find_by_name(&s.db, name).await?.is_some() {
+        return Ok(redirect_err("/topics#fallback", topic_exists(lang)));
+    }
+    db::topics::set_fallback_name(&s.db, name).await?;
+    Ok(redirect_ok(
+        "/topics#fallback",
+        lang.pick("Auffangthema umbenannt.", "Catch-all topic renamed."),
     ))
 }

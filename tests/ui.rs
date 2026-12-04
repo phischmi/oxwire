@@ -122,7 +122,7 @@ async fn csrf_and_htmx_behaviour() {
     // Reserved name is refused.
     let req = Request::post("/topics")
         .header(header::CONTENT_TYPE, "application/x-www-form-urlencoded")
-        .body(Body::from("name=sonstiges"))
+        .body(Body::from("name=other"))
         .unwrap();
     let resp = app.clone().oneshot(req).await.unwrap();
     assert!(

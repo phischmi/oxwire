@@ -348,7 +348,7 @@ async fn oauth_flow_and_mcp_tools() {
     .await;
     let topics = tool_json(&r);
     assert_eq!(topics["topics"][0]["name"], "Politik");
-    assert_eq!(topics["topics"][1]["name"], "Sonstiges");
+    assert_eq!(topics["topics"][1]["name"], "Other");
 
     let (_, r) = mcp(
         &s,

@@ -96,6 +96,7 @@ pub struct ImportReport {
 /// with `create_topics` missing topics are created.
 pub async fn import(db: &Db, xml: &str, create_topics: bool) -> Result<ImportReport> {
     let feeds = parse(xml)?;
+    let fallback = db::topics::fallback_name(db).await?;
     let mut report = ImportReport::default();
     for f in feeds {
         let Ok(u) = url::Url::parse(&f.url) else {
@@ -110,7 +111,7 @@ pub async fn import(db: &Db, xml: &str, create_topics: bool) -> Result<ImportRep
         if let Some(cat) = f
             .category
             .as_deref()
-            .filter(|c| !db::topics::is_reserved(c))
+            .filter(|c| !db::topics::is_reserved(c, &fallback))
         {
             topic_id = match db::topics::find_by_name(db, cat).await? {
                 Some(t) => Some(t.id),

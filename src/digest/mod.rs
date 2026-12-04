@@ -255,7 +255,8 @@ impl DigestService {
         let (prepared, warnings) = match digest {
             Some(input) => {
                 let topics = db::topics::list(&self.db).await?;
-                let built = doc::build(&self.db, input, &topics).await?;
+                let fallback = db::topics::fallback_name(&self.db).await?;
+                let built = doc::build(&self.db, input, &topics, &fallback).await?;
                 (Some(Prepared::new(built.doc)?), built.warnings)
             }
             None => (None, Vec::new()),

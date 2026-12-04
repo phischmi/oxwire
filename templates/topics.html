@@ -42,8 +42,14 @@
 </div>
 {% endfor %}
 
-<div class="card dim">
-  <div class="page-head mb-s"><h3 class="m0">{{ fallback_name }}</h3><span class="badge">{{ t.always_present }}</span></div>
-  <p class="muted small m0">{{ t.fallback_description }}</p>
+<div class="card dim" id="fallback">
+  <form method="post" action="/topics/fallback">
+    <div class="page-head mb-s"><label class="m0" for="fallback_name"><strong>{{ t.name }}</strong></label><span class="badge">{{ t.always_present }}</span></div>
+    <div class="form-grid align-bottom">
+      <div><input id="fallback_name" name="name" type="text" required maxlength="60" value="{{ fallback_name }}"></div>
+      <div><button type="submit">{{ t.save }}</button></div>
+    </div>
+    <p class="muted small mt-s m0">{{ t.fallback_description }}</p>
+  </form>
 </div>
 {% endblock %}

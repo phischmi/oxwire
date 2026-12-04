@@ -55,6 +55,7 @@ pub fn routes() -> Router<AppState> {
         .route("/filters", post(filter_add))
         .route("/filters/{id}/delete", post(filter_delete))
         .route("/topics", get(topics_page).post(topic_add))
+        .route("/topics/fallback", post(fallback_rename))
         .route("/topics/{id}", post(topic_update))
         .route("/topics/{id}/delete", post(topic_delete))
         .route("/articles", get(articles_page))

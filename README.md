@@ -69,7 +69,7 @@ does not pile up forever.
 2. Open `https://<OXWIRE_HOST>` and set a password using the setup code from the log
    (`docker compose logs oxwire | grep -i setup`).
 3. Add topics with clear descriptions (the assistant sorts by them) and your feeds – a website address
-   is enough.
+   is enough. Stories that fit no topic go to a catch-all topic ("Other", renamable).
 4. Optional: under *Settings*, write your digest preferences and enable the reader API for apps.
 
 Update with `docker compose pull && docker compose up -d`; database migrations run on start.
