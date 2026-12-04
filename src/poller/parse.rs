@@ -22,7 +22,95 @@ pub struct ParsedFeed {
     pub entries: Vec<NewArticle>,
 }
 
+/// Atom 0.3 (2003, still served by e.g. tagesschau.de) is not understood by
+/// feed-rs. Its structure is close enough to Atom 1.0 to rename the namespace
+/// and the date elements.
+fn upgrade_atom03(body: &[u8]) -> Option<Vec<u8>> {
+    const NS03: &str = "http://purl.org/atom/ns#";
+    let head = String::from_utf8_lossy(&body[..body.len().min(2048)]);
+    if !head.contains(NS03) {
+        return None;
+    }
+    let s = std::str::from_utf8(body).ok()?;
+    let mut s = s
+        .replace(NS03, "http://www.w3.org/2005/Atom")
+        .replace("<modified>", "<updated>")
+        .replace("</modified>", "</updated>")
+        .replace("<issued>", "<published>")
+        .replace("</issued>", "</published>")
+        .replace("<tagline", "<subtitle")
+        .replace("</tagline>", "</subtitle>");
+    if !s.contains("<updated>") {
+        s = s
+            .replace("<dc:date>", "<updated>")
+            .replace("</dc:date>", "</updated>");
+    }
+    Some(s.into_bytes())
+}
+
+/// Remove `<tag …>…</tag>` and `<tag/>` elements whose content is empty or
+/// only whitespace / empty CDATA. Byte-wise, so any ASCII-compatible charset works.
+fn drop_empty_elements(body: &[u8], tag: &str) -> Option<Vec<u8>> {
+    let open = format!("<{tag}");
+    let close = format!("</{tag}>");
+    let find = |hay: &[u8], needle: &[u8]| hay.windows(needle.len()).position(|w| w == needle);
+    find(body, open.as_bytes())?;
+    let is_blank = |inner: &[u8]| {
+        let mut rest = inner.trim_ascii();
+        while let Some(r) = rest.strip_prefix(b"<![CDATA[".as_slice()) {
+            let Some(end) = find(r, b"]]>") else {
+                return false;
+            };
+            if !r[..end].trim_ascii().is_empty() {
+                return false;
+            }
+            rest = r[end + 3..].trim_ascii();
+        }
+        rest.is_empty()
+    };
+    let mut out = Vec::with_capacity(body.len());
+    let mut rest = body;
+    let mut changed = false;
+    while let Some(i) = find(rest, open.as_bytes()) {
+        out.extend_from_slice(&rest[..i]);
+        let el = &rest[i..];
+        // Must be exactly this tag, not a longer name with the same prefix.
+        let next = el.get(open.len()).copied().unwrap_or(b' ');
+        let Some(gt) = el.iter().position(|&b| b == b'>') else {
+            break;
+        };
+        if !(next.is_ascii_whitespace() || next == b'>' || next == b'/') {
+            out.extend_from_slice(&el[..open.len()]);
+            rest = &el[open.len()..];
+            continue;
+        }
+        if el[gt - 1] == b'/' {
+            changed = true;
+            rest = &el[gt + 1..];
+            continue;
+        }
+        match find(&el[gt + 1..], close.as_bytes()) {
+            Some(c) if is_blank(&el[gt + 1..gt + 1 + c]) => {
+                changed = true;
+                rest = &el[gt + 1 + c + close.len()..];
+            }
+            _ => {
+                out.extend_from_slice(&el[..open.len()]);
+                rest = &el[open.len()..];
+            }
+        }
+    }
+    out.extend_from_slice(rest);
+    changed.then_some(out)
+}
+
 pub fn parse_feed(body: &[u8], feed_url: &str, now: i64) -> Result<ParsedFeed> {
+    // feed-rs rejects the whole feed on an empty <itunes:summary> ("missing
+    // text"), which WordPress podcast plugins emit as `<![CDATA[]]>`.
+    let cleaned = drop_empty_elements(body, "itunes:summary");
+    let body = cleaned.as_deref().unwrap_or(body);
+    let upgraded = upgrade_atom03(body);
+    let body = upgraded.as_deref().unwrap_or(body);
     // An empty id from the generator means "no GUID in the feed"; we then
     // derive our own key from the link (see `dedup_key`).
     let parser = feed_rs::parser::Builder::new()
@@ -30,6 +118,9 @@ pub fn parse_feed(body: &[u8], feed_url: &str, now: i64) -> Result<ParsedFeed> {
         .id_generator(|_, _, _| String::new())
         .build();
     let feed = parser.parse(body).context("could not parse feed")?;
+    if feed.title.is_none() && feed.entries.is_empty() {
+        anyhow::bail!("no feed title or entries found (unsupported format?)");
+    }
 
     let title = feed
         .title
@@ -285,6 +376,57 @@ mod tests {
 <item><title>Ohne GUID</title><link>https://example.com/2?utm_medium=x</link><description>Zwei</description></item>
 <item><title>Ohne GUID dup</title><link>https://example.com/2</link><description>Doppelt</description></item>
 </channel></rss>"#;
+
+    #[test]
+    fn parses_atom_03() {
+        let body = r#"<?xml version="1.0" encoding="UTF-8"?>
+<feed xmlns="http://purl.org/atom/ns#" xmlns:dc="http://purl.org/dc/elements/1.1/" version="0.3">
+  <title>Alte Nachrichten</title><link rel="alternate" href="https://news.example/" />
+  <tagline>Seit 2003</tagline>
+  <entry><title>Meldung</title><link rel="alternate" href="https://news.example/1.html" />
+    <id>https://news.example/1.html</id><dc:date>2026-12-03T05:47:39Z</dc:date>
+    <content type="text/html" mode="escaped">&lt;p&gt;Text&lt;/p&gt;</content></entry>
+</feed>"#;
+        let f = parse_feed(
+            body.as_bytes(),
+            "https://news.example/atom.xml",
+            1_900_000_000,
+        )
+        .unwrap();
+        assert_eq!(f.title.as_deref(), Some("Alte Nachrichten"));
+        assert_eq!(f.entries.len(), 1);
+        let e = &f.entries[0];
+        assert_eq!(e.url.as_deref(), Some("https://news.example/1.html"));
+        assert_eq!(e.published_at, Some(1_796_276_859));
+    }
+
+    #[test]
+    fn empty_cdata_is_accepted() {
+        let body = "<?xml version=\"1.0\"?><rss version=\"2.0\" xmlns:itunes=\"http://www.itunes.com/dtds/podcast-1.0.dtd\"><channel>\
+            <title>Blog</title><item><title>Eins</title><link>https://x.example/1</link>\
+            <description><![CDATA[Text]]></description><itunes:summary><![CDATA[]]></itunes:summary></item></channel></rss>";
+        let f = parse_feed(body.as_bytes(), "https://x.example/feed", 0).unwrap();
+        assert_eq!(f.entries.len(), 1);
+        assert_eq!(f.entries[0].summary, "Text");
+        let d = |s: &str| {
+            drop_empty_elements(s.as_bytes(), "x:s").map(|v| String::from_utf8(v).unwrap())
+        };
+        assert_eq!(
+            d("a<x:s>\n <![CDATA[]]>\n</x:s>b<x:s/>c<x:s a=\"1\"></x:s>").as_deref(),
+            Some("abc")
+        );
+        assert_eq!(d("<x:s>Text</x:s><x:sub></x:sub>"), None);
+        assert_eq!(
+            d("<x:s><![CDATA[Hi]]></x:s><x:s></x:s>").as_deref(),
+            Some("<x:s><![CDATA[Hi]]></x:s>")
+        );
+    }
+
+    #[test]
+    fn unknown_xml_is_an_error() {
+        let body = r#"<?xml version="1.0"?><feed xmlns="urn:something-else"><x/></feed>"#;
+        assert!(parse_feed(body.as_bytes(), "https://x.example/", 0).is_err());
+    }
 
     #[test]
     fn parses_rss() {

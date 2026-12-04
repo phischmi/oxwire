@@ -96,7 +96,7 @@ impl FullText {
     pub async fn run_pending(&self, global_on: bool) -> Result<usize> {
         let ids: Vec<i64> = sqlx::query_scalar(
             "SELECT a.id FROM articles a JOIN feeds f ON f.id = a.feed_id
-             WHERE a.fulltext_state IS NULL AND a.url IS NOT NULL
+             WHERE a.fulltext_state IS NULL AND a.url IS NOT NULL AND a.filtered_by IS NULL
                AND a.first_seen_at >= ?1 AND coalesce(a.published_at, a.first_seen_at) >= ?1
                AND coalesce(f.full_text, ?2) = 1
              ORDER BY a.first_seen_at DESC, a.id DESC LIMIT ?3",

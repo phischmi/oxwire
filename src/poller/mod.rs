@@ -51,6 +51,11 @@ impl Poller {
         })
     }
 
+    /// HTTP client for feed requests (also used for feed discovery).
+    pub fn http(&self) -> &reqwest::Client {
+        &self.client
+    }
+
     /// Ask the loop to run a tick now (e.g. after adding a feed).
     pub fn wake(&self) {
         self.wake.notify_one();
@@ -181,11 +186,19 @@ pub async fn store_entries(
 ) -> Result<usize> {
     let cutoff = now - auto_ack_days * 86_400;
     let first_import = feed.last_success_at.is_none();
+    let rules = db::filters::load(db).await?;
     let mut tx = db::begin_write(db).await?;
     let mut new = 0;
     for a in entries {
-        let status = match a.published_at {
-            Some(p) if p < cutoff => InitialStatus::Acked(if first_import {
+        let filtered = rules.verdict(&db::filters::Candidate {
+            feed_id: feed.id,
+            title: &a.title,
+            summary: &a.summary,
+            url: a.url.as_deref(),
+        });
+        let status = match (filtered, a.published_at) {
+            (Some(rule), _) => InitialStatus::Filtered(rule),
+            (None, Some(p)) if p < cutoff => InitialStatus::Acked(if first_import {
                 "initial_import"
             } else {
                 "auto_expired"

@@ -30,15 +30,32 @@ async fn main() -> Result<()> {
     match std::env::args().nth(1).as_deref() {
         None | Some("serve") => serve().await,
         Some("healthcheck") => healthcheck().await,
+        Some("reset-password") => reset_password().await,
         Some("--version" | "-V" | "version") => {
             println!("oxwire {}", env!("CARGO_PKG_VERSION"));
             Ok(())
         }
         Some(other) => {
-            eprintln!("unknown command {other:?}. Usage: oxwire [serve|healthcheck|version]");
+            eprintln!(
+                "unknown command {other:?}. Usage: oxwire [serve|healthcheck|reset-password|version]"
+            );
             std::process::exit(2);
         }
     }
+}
+
+/// Forget the web UI password and sign out every browser. The next visit
+/// leads to `/setup`; the setup code appears in the server log.
+async fn reset_password() -> Result<()> {
+    let cfg = Config::from_env()?;
+    let db = db::connect(&cfg.database_url).await?;
+    oxwire::auth::login::reset(&db).await?;
+    println!(
+        "Password removed and all browsers signed out.\n\
+         Open {}/setup – the setup code is in the log: docker compose logs oxwire | grep setup",
+        cfg.base()
+    );
+    Ok(())
 }
 
 /// Used as Docker HEALTHCHECK (the runtime image has no curl).
@@ -75,6 +92,11 @@ async fn serve() -> Result<()> {
     oxwire::web::views::set_timezone(cfg.timezone);
     let db = db::connect(&cfg.database_url).await?;
     let state = AppState::new(db, cfg.clone())?;
+    if cfg.ui_auth == oxwire::config::UiAuth::Password
+        && !oxwire::auth::login::password_is_set(&state.db).await?
+    {
+        state.login.setup_code(&cfg.base());
+    }
     let shutdown = CancellationToken::new();
 
     let poller = tokio::spawn(state.poller.clone().run(shutdown.clone()));

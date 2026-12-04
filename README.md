@@ -12,6 +12,7 @@ quittiert den Batch anschließend bei oxwire.
 - Ein Binary / ein Container: Web-UI, Feed-Poller und MCP-Server teilen sich eine SQLite-DB
 - Artikel auch selbst lesen: in der Weboberfläche (mit Vorschaubildern) oder in Reader-Apps wie Capy Reader
   über die Google-Reader-API. Was du gelesen hast, lässt der Digest auf Wunsch weg.
+- Eigene Anmeldung (Passwort, Sitzungen), Filterregeln, Tastenkürzel, Feed-Suche per Website-Adresse
 - Oberfläche auf Deutsch oder Englisch
 - Rust (tokio, axum, sqlx, feed-rs, rmcp), UI serverseitig mit askama + htmx, kein JS-Build
 - Statisches Binary (TLS über rustls/ring) in einem `scratch`-Image: ~13 MB entpackt, ~5 MB Download, läuft als Nicht-Root
@@ -110,11 +111,31 @@ UID 65532. Entweder gehört das Verzeichnis dieser UID, oder du setzt `user:` au
 
 ### 3. Einrichten
 
-1. `https://<OXWIRE_HOST>/` öffnen (Basic-Auth über Traefik).
+1. `https://<OXWIRE_HOST>/` öffnen. Beim ersten Aufruf fragt oxwire nach dem **Einrichtungscode** und einem
+   Passwort für die Weboberfläche. Den Code schreibt oxwire beim Start ins Log:
+   `docker compose logs oxwire | grep setup`. So kann niemand sonst eine frische Instanz übernehmen.
 2. **Themen** anlegen, mit aussagekräftigen Beschreibungen. Die KI ordnet anhand dieser Beschreibungen zu.
-3. **Feeds** hinzufügen oder eine OPML-Datei importieren. OPML-Ordner, die einem Thema entsprechen, werden
+3. **Feeds** hinzufügen (eine Website-Adresse reicht, oxwire sucht den Feed selbst) oder eine OPML-Datei importieren. OPML-Ordner, die einem Thema entsprechen, werden
    als Standardthema übernommen. Optional können fehlende Themen angelegt werden.
 4. [MCP-Connector](#mcp-connector-in-claudeai-einbinden) einbinden und [geplanten Lauf](#geplante-digest-läufe) anlegen.
+
+### Anmeldung
+
+oxwire schützt die Weboberfläche und die OAuth-Freigabeseite selbst: ein Passwort (Argon2id), angemeldete
+Browser bleiben 90 Tage nach der letzten Nutzung angemeldet (Cookie `HttpOnly`, `SameSite=Lax`, bei https
+`Secure`). Nach 10 Fehlversuchen in 15 Minuten ist eine Pause fällig. Unter *Einstellungen → Anmeldung*
+änderst du das Passwort (meldet andere Browser ab) oder meldest alle anderen Browser ab.
+
+- **Passwort vergessen:** `docker compose exec oxwire /oxwire reset-password` löscht Passwort und Sitzungen.
+  Beim nächsten Aufruf geht es wieder über den Einrichtungscode aus dem Log.
+- **Lieber Basic-Auth am Proxy?** `OXWIRE_UI_AUTH=proxy` schaltet die eigene Anmeldung ab. Dann muss der
+  Proxy die Oberfläche schützen (siehe [Traefik](#traefik)).
+- MCP, Reader-API, Atom-Feed, `/healthz` und `/static/` haben ihre eigene bzw. keine Anmeldung und sind davon
+  nicht betroffen.
+
+**Umstieg von Basic-Auth (bis 0.2.x):** Image aktualisieren, Einrichtungscode aus dem Log holen, Passwort
+festlegen. Danach in der Compose-Datei beim Router `oxwire-ui` die Basic-Auth-Middleware entfernen
+(nur noch `crowdsec@file`) und `docker compose up -d` ausführen. Bis dahin fragt der Browser eben zweimal.
 
 ### Update
 
@@ -159,10 +180,23 @@ abweichend auf *An* oder *Aus* stellen. Einzelheiten:
 - Liefert ein Feed gar keine Vorschau, übernimmt der Artikel eine aus dem Text. So hat auch der Digest etwas
   zum Arbeiten. Ansonsten bekommt die KI weiter die kurze Vorschau aus dem Feed.
 
+**Filterregeln:** Unter *Feeds → Filterregeln* blendest du Artikel nach Stichwörtern aus, für alle Feeds oder
+einen bestimmten. *Ausblenden, wenn* entfernt Treffer; *Nur behalten, wenn* lässt von einem Feed nur Treffer
+übrig. Geprüft wird der Titel, Titel und Teaser oder die Link-Adresse. Stichwörter trennst du mit Kommas, sie
+treffen ganze Wörter ohne Rücksicht auf Groß-/Kleinschreibung; ein `*` am Anfang oder Ende erlaubt längere
+Wörter (`fußball*` trifft auch „Fußballspiel“). Gefilterte Artikel kommen in keinen Digest, gelten als gelesen
+(auch in Reader-Apps), werden nicht als Volltext geladen und tragen in *Alle* das Abzeichen „gefiltert“. Neue
+Regeln wirken auf Wunsch auch auf vorhandene offene und ungelesene Artikel; die Trefferzahl steht in der Liste.
+
+**Tastenkürzel:** `?` zeigt die Übersicht. In Listen: `j`/`k` blättern, `o` oder Enter öffnen, `v` Original im
+neuen Tab, `m` gelesen/ungelesen, `s` merken, `n` ältere laden, `Shift+A` alle als gelesen. In der Leseansicht:
+`j`/`k` älterer/neuerer Artikel, `n` nächster ungelesener, `u` oder Esc zurück, `f` vollständigen Artikel laden.
+Überall: `g` und dann `h`/`a`/`s`/`f`/`d` springt zu Übersicht, Artikeln, Gemerkten, Feeds und Digests; `/` sucht.
+
 **Reader-Apps:** oxwire spricht die Google-Reader-API im Dialekt von FreshRSS/Miniflux. Apps wie
 **Capy Reader**, Reeder, NetNewsWire, FeedMe oder ReadYou nutzen oxwire dann als Sync-Server: Feeds,
 Artikel, Gelesen- und Gemerkt-Status laufen in beide Richtungen; Feeds lassen sich auch in der App
-hinzufügen, umbenennen oder löschen. Das Standardthema eines Feeds erscheint in der App als Ordner.
+hinzufügen (auch per Website-Adresse), umbenennen oder löschen. Das Standardthema eines Feeds erscheint in der App als Ordner.
 
 1. In oxwire unter *Einstellungen → Reader-Apps* einen Benutzernamen wählen und **Aktivieren und Passwort
    erzeugen** klicken. Das Passwort wird nur einmal angezeigt; ein neues Passwort meldet alle Apps ab.
@@ -170,8 +204,9 @@ hinzufügen, umbenennen oder löschen. Das Standardthema eines Feeds erscheint i
    - URL: `https://<OXWIRE_HOST>` (Apps, die eine FreshRSS-Adresse erwarten:
      `https://<OXWIRE_HOST>/api/greader.php`, beides funktioniert)
    - Benutzername und Passwort aus Schritt 1
-3. Traefik muss `/accounts/ClientLogin`, `/reader/api/0/…` und `/api/greader.php/…` **ohne Basic-Auth**
-   durchlassen (Router `oxwire-reader` in der Compose-Datei); oxwire prüft die Anmeldung selbst.
+3. Falls dein Proxy Basic-Auth vorschaltet: `/accounts/ClientLogin`, `/reader/api/0/…` und
+   `/api/greader.php/…` müssen **ohne Basic-Auth** durchgehen (Router `oxwire-reader` in der Compose-Datei);
+   oxwire prüft die Anmeldung selbst.
 
 Unterstützt: `ClientLogin`, `token`, `user-info`, `subscription/list|edit|quickadd|export`, `tag/list`,
 `unread-count`, `stream/items/ids`, `stream/items/contents`, `stream/contents`, `edit-tag`,
@@ -196,6 +231,7 @@ Was du in der UI unter *Einstellungen* änderst, wird in der DB gespeichert und 
 |---|---|---|
 | `OXWIRE_HOST` | – | Hostname (nur in Compose, für Traefik-Regeln und `OXWIRE_PUBLIC_URL`) |
 | `OXWIRE_PUBLIC_URL` | `http://localhost:8080` | Öffentliche Basis-URL ohne Pfad. **Muss für OAuth exakt stimmen** (`https://…`). |
+| `OXWIRE_UI_AUTH` | `password` | `password`: eigene Anmeldung; `proxy`: der Reverse-Proxy schützt die Oberfläche |
 | `OXWIRE_BIND` | `0.0.0.0:8080` | Listen-Adresse |
 | `OXWIRE_DATA_DIR` | `/data` | Datenverzeichnis (`oxwire.db`) |
 | `OXWIRE_DATABASE_URL` | `sqlite:///data/oxwire.db` | Alternative DB-URL |
@@ -235,7 +271,10 @@ Healthcheck: `GET /healthz` (prüft die DB). Im Image läuft `oxwire healthcheck
 | `oxwire-feed` | `/feed/…` | `crowdsec` | Atom-Feed für Feed-Reader (Geheimnis im Pfad) |
 | `oxwire-reader` | `/accounts/ClientLogin`, `/reader/api/0/…`, `/api/greader.php/…` | `crowdsec` | Google-Reader-API für Reader-Apps; eigene Anmeldung |
 | `oxwire-static` | `/static/…` | `crowdsec` | CSS, JS, Icons und Manifest (nichts Geheimes); ohne Basic-Auth, weil Homescreen-Icons oft ohne Zugangsdaten geladen werden |
-| `oxwire-ui` | alles andere, inkl. `/oauth/authorize` | `crowdsec`, `dashboard-auth` | Web-UI und OAuth-Freigabeseite |
+| `oxwire-ui` | alles andere, inkl. `/oauth/authorize` | `crowdsec` | Web-UI und OAuth-Freigabeseite; Anmeldung über oxwire |
+
+Mit `OXWIRE_UI_AUTH=proxy` hängst du an `oxwire-ui` zusätzlich deine Basic-Auth-Middleware. Die getrennten
+Router sorgen dann dafür, dass Claude, Reader-Apps und Homescreen-Icons ohne Basic-Auth durchkommen.
 
 Anpassen:
 - Das Suffix der Middlewares (`@file` / `@docker`) an deinen Provider anpassen.
@@ -257,8 +296,8 @@ Voraussetzung: oxwire ist unter `https://<OXWIRE_HOST>` öffentlich erreichbar, 
 3. Authentifizierung: **Anmeldung (OAuth)**. Unter *OAuth-Client* die Voreinstellung lassen: „Claudes
    veröffentlichte Identität verwenden“ (Client-ID-Metadata-Dokument). „Automatisch registrieren“ (DCR)
    funktioniert ebenfalls. Client-ID oder Secret brauchst du nicht.
-4. Auf **Verbinden** klicken. Es öffnet sich `https://<OXWIRE_HOST>/oauth/authorize`. Dein Browser fragt nach
-   der Basic-Auth (`dashboard-auth`), danach zeigt oxwire die Freigabeseite → **Erlauben**.
+4. Auf **Verbinden** klicken. Es öffnet sich `https://<OXWIRE_HOST>/oauth/authorize`. Falls du im Browser
+   noch nicht bei oxwire angemeldet bist, kommt erst die Anmeldung, danach die Freigabeseite → **Erlauben**.
 5. Fertig. Unter *Einstellungen → MCP-Connector* in der oxwire-UI erscheint der Client und lässt sich dort
    jederzeit trennen.
 
@@ -322,10 +361,11 @@ sind ausdrücklich unerwünscht. oxwire bringt deshalb einen minimalen **OAuth-2
 - Discovery nach RFC 9728 (`/.well-known/oauth-protected-resource/mcp`) und RFC 8414. `401` mit `WWW-Authenticate: Bearer resource_metadata=…`
 - Client-Registrierung per DCR (RFC 7591) oder Client-ID-Metadata-Dokument. Erlaubt sind **nur** die konfigurierten Redirect-URIs (claude.ai).
 - Authorization Code + **PKCE S256** (Pflicht), Codes sind einmalig und 5 Minuten gültig
-- Die **Freigabeseite liegt hinter deinem Traefik-Basic-Auth**. oxwire braucht keine eigene Passwortverwaltung. Zusätzlich schützen ein einmaliges CSRF-Nonce, `X-Frame-Options: DENY` und eine strikte CSP.
+- Die **Freigabeseite liegt hinter der Anmeldung** der Weboberfläche (oder deines Proxys bei `OXWIRE_UI_AUTH=proxy`). Zusätzlich schützen ein einmaliges CSRF-Nonce, `X-Frame-Options: DENY` und eine strikte CSP.
 - Tokens sind zufällig (256 Bit) und werden nur als SHA-256-Hash gespeichert. Refresh-Tokens rotieren, ein altes Refresh-Token bleibt 2 Minuten gültig (für parallele Refreshes).
 - Trennen in der UI widerruft sofort alle Tokens eines Clients.
-- Die UI ist zusätzlich gegen Cross-Site-POSTs geschützt (`Sec-Fetch-Site`/`Origin`-Prüfung), weil Browser Basic-Auth-Daten auch bei fremden Formularen mitschicken.
+- Anmeldung der Weboberfläche: Passwort als Argon2id-Hash, Sitzungs-Cookies mit 256 Bit Zufall (gespeichert als SHA-256), `HttpOnly`, `SameSite=Lax`, bei https `Secure`. Fehlversuche werden gebremst und nach 10 in 15 Minuten gesperrt. Eine frische Instanz lässt sich nur mit dem Einrichtungscode aus dem Log in Besitz nehmen. Weiterleitungen nach dem Login gehen nur auf lokale Pfade.
+- Die UI ist zusätzlich gegen Cross-Site-POSTs geschützt (`Sec-Fetch-Site`/`Origin`-Prüfung).
 - Der MCP-Transport prüft den `Host`-Header (Schutz gegen DNS-Rebinding).
 - Reader-API: Das Passwort wird von oxwire erzeugt (144 Bit) und nur als Hash gespeichert, ebenso die
   Sitzungstokens der Apps. Ein neues Passwort oder *Deaktivieren* meldet alle Apps sofort ab. Die API kann
@@ -359,6 +399,9 @@ Tests:
 - `tests/poller.rs`: Abruf gegen einen lokalen Mock-Server (ETag/304, Dedup, Fehlerzähler, Backoff), Volltextsuche
 - `tests/ui.rs`: Alle Seiten, Escaping, CSRF, htmx-Verhalten, Settings, Atom-Feed, Sprachwahl, Lesen/Markieren
 - `tests/fulltext.rs`: Vollständige Artikel gegen eine Mock-Seite (Schalter und Feed-Einstellung, Bezahlschranke, Fehler, kein Abruf ins lokale Netz, Knopf in der Leseansicht)
+- `tests/login.rs`: Einrichtung mit Code, Anmelden/Abmelden, Rücksprung, offene Maschinen-Endpunkte, htmx, Passwortwechsel, Reset
+- `tests/filters.rs`: Filterregeln (vorhandene und neue Artikel, ganze Wörter, Digest, Trefferzahl, Nur-behalten pro Feed)
+- `tests/discover.rs`: Feed per Website-Adresse (verlinkter Feed, Auswahl bei mehreren, übliche Pfade, kein Feed)
 - `tests/greader.rs`: Google-Reader-API wie bei einem App-Sync (Login, Abos, Zähler, IDs mit Paging, Inhalte, Gelesen/Gemerkt, Ordner, Abos verwalten)
 
 ---
@@ -367,14 +410,15 @@ Tests:
 
 ```
 src/
-├── main.rs          serve | healthcheck, Graceful Shutdown
+├── main.rs          serve | healthcheck | reset-password, Graceful Shutdown
 ├── config.rs        Env-Variablen
-├── db/              SQL-Zugriff (feeds, articles + FTS5, topics, digests, settings, oauth)
+├── db/              SQL-Zugriff (feeds, articles + FTS5, topics, digests, settings, oauth, filters, ui_sessions)
 ├── poller/          Scheduler-Loop, HTTP (ETag/Last-Modified/Limits), Parsing + Dedup
 ├── fulltext.rs      Vollständige Artikel: Seitenabruf (ohne lokales Netz) + Readability
 ├── digest/          DigestService (Batch/Ack/Auto-Ack/Housekeeping), provider.rs
 ├── mcp.rs           rmcp-Server mit den vier Tools (zustandslos)
-├── auth/            Bearer-Middleware, OAuth-Server
+├── auth/            Bearer-Middleware, OAuth-Server, Anmeldung der Weboberfläche (login.rs)
+├── discover.rs      Feed zu einer Website-Adresse finden
 ├── greader.rs       Google-Reader-API für Reader-Apps
 ├── opml.rs          Import/Export
 └── web/             Router, Seiten, Sprachen (i18n.rs, tr.rs), Atom-Feed, Markdown-Rendering

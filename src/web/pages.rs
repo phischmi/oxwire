@@ -11,7 +11,7 @@ use axum::{
 use serde::Deserialize;
 
 use super::{
-    i18n::{self, Lang, referer_path},
+    i18n::{Lang, referer_path},
     tr::Tr,
     views,
 };
@@ -26,7 +26,6 @@ use crate::{
 pub fn routes() -> Router<AppState> {
     Router::new()
         .route("/", get(dashboard))
-        .route("/lang/{code}", get(i18n::switch))
         .route("/poll-all", post(poll_all))
         .route("/feeds", get(feeds_page).post(feed_add))
         .route("/feeds/import", post(feeds_import))
@@ -34,6 +33,8 @@ pub fn routes() -> Router<AppState> {
         .route("/feeds/{id}", get(feed_edit).post(feed_update))
         .route("/feeds/{id}/refresh", post(feed_refresh))
         .route("/feeds/{id}/delete", post(feed_delete))
+        .route("/filters", post(filter_add))
+        .route("/filters/{id}/delete", post(filter_delete))
         .route("/topics", get(topics_page).post(topic_add))
         .route("/topics/{id}", post(topic_update))
         .route("/topics/{id}/delete", post(topic_delete))
@@ -70,11 +71,11 @@ pub struct Flash {
     err: Option<String>,
 }
 
-fn redirect_ok(path: &str, msg: &str) -> Response {
+pub(crate) fn redirect_ok(path: &str, msg: &str) -> Response {
     redirect_msg(path, "ok", msg)
 }
 
-fn redirect_err(path: &str, msg: &str) -> Response {
+pub(crate) fn redirect_err(path: &str, msg: &str) -> Response {
     redirect_msg(path, "err", msg)
 }
 
@@ -82,8 +83,13 @@ fn redirect_msg(path: &str, kind: &str, msg: &str) -> Response {
     let q: String = url::form_urlencoded::Serializer::new(String::new())
         .append_pair(kind, msg)
         .finish();
+    // The query goes before a #fragment, else the browser drops it.
+    let (path, frag) = match path.split_once('#') {
+        Some((p, f)) => (p, format!("#{f}")),
+        None => (path, String::new()),
+    };
     let sep = if path.contains('?') { '&' } else { '?' };
-    Redirect::to(&format!("{path}{sep}{q}")).into_response()
+    Redirect::to(&format!("{path}{sep}{q}{frag}")).into_response()
 }
 
 /// Local path to return to: explicit form value, else the Referer, else `fallback`.
@@ -186,7 +192,10 @@ pub struct ArticleVm {
     pub starred: bool,
 }
 
-fn ack_reason(r: Option<&str>, lang: Lang) -> String {
+fn ack_reason(r: Option<&str>, filtered: bool, lang: Lang) -> String {
+    if filtered {
+        return lang.pick("gefiltert", "filtered").into();
+    }
     match r {
         Some("batch") => "Digest",
         Some("auto_expired") => lang.pick("Auto-Quittierung", "auto-ack"),
@@ -210,7 +219,7 @@ impl ArticleVm {
             summary: crate::text::truncate(&a.summary, 240),
             when: lang.ago(ts, now),
             when_abs: lang.datetime(ts),
-            reason: ack_reason(a.ack_reason.as_deref(), lang),
+            reason: ack_reason(a.ack_reason.as_deref(), a.filtered_by.is_some(), lang),
             status: a.status,
             read: a.read_at.is_some(),
             starred: a.starred_at.is_some(),
@@ -388,6 +397,48 @@ struct FeedsPage {
     flash: Flash,
     feeds: Vec<FeedVm>,
     topics: Vec<Topic>,
+    filters: Vec<FilterVm>,
+}
+
+pub struct FilterVm {
+    pub id: i64,
+    pub scope: String,
+    pub keep: bool,
+    pub mode: &'static str,
+    pub field: &'static str,
+    pub terms: String,
+    pub hits: i64,
+    pub delete_confirm: String,
+}
+
+impl FilterVm {
+    fn from_row(r: db::filters::RuleRow, lang: Lang) -> Self {
+        let t = lang.t();
+        let keep = r.rule.mode == "keep";
+        Self {
+            id: r.rule.id,
+            scope: r.feed_name.unwrap_or_else(|| t.filter_all_feeds.into()),
+            keep,
+            mode: if keep { t.filter_keep } else { t.filter_block },
+            field: match r.rule.field.as_str() {
+                "title" => t.filter_field_title,
+                "url" => t.filter_field_url,
+                _ => t.filter_field_text,
+            },
+            delete_confirm: match lang {
+                Lang::De => format!(
+                    "Regel „{}“ löschen? Bereits gefilterte Artikel bleiben gelesen.",
+                    r.rule.terms
+                ),
+                Lang::En => format!(
+                    "Delete rule “{}”? Articles it already filtered stay read.",
+                    r.rule.terms
+                ),
+            },
+            terms: r.rule.terms,
+            hits: r.hits,
+        }
+    }
 }
 
 #[derive(Template)]
@@ -416,7 +467,74 @@ async fn feeds_page(
         flash,
         feeds,
         topics: db::topics::list(&s.db).await?,
+        filters: db::filters::list(&s.db)
+            .await?
+            .into_iter()
+            .map(|r| FilterVm::from_row(r, lang))
+            .collect(),
     })
+}
+
+#[derive(Debug, Deserialize)]
+struct FilterForm {
+    #[serde(default)]
+    mode: String,
+    #[serde(default)]
+    field: String,
+    #[serde(default)]
+    terms: String,
+    #[serde(default)]
+    feed_id: Option<String>,
+    #[serde(default)]
+    apply: Option<String>,
+}
+
+async fn filter_add(
+    State(s): State<AppState>,
+    lang: Lang,
+    Form(f): Form<FilterForm>,
+) -> AppResult<Response> {
+    const BACK: &str = "/feeds#filters";
+    if db::filters::parse_terms(&f.terms).is_empty() {
+        return Ok(redirect_err(
+            BACK,
+            lang.pick(
+                "Bitte mindestens ein Stichwort angeben.",
+                "Please enter at least one keyword.",
+            ),
+        ));
+    }
+    let feed_id = opt_id(&f.feed_id);
+    if let Some(id) = feed_id
+        && db::feeds::get(&s.db, id).await?.is_none()
+    {
+        return Err(AppError::NotFound);
+    }
+    db::filters::create(&s.db, feed_id, &f.mode, &f.field, &f.terms).await?;
+    let mut msg = lang
+        .pick("Filterregel angelegt.", "Filter rule added.")
+        .to_string();
+    if f.apply.as_deref() == Some("1") {
+        let rules = db::filters::load(&s.db).await?;
+        let n = db::filters::apply_existing(&s.db, &rules).await?;
+        msg = match lang {
+            Lang::De => format!("{msg} {n} vorhandene Artikel ausgefiltert."),
+            Lang::En => format!("{msg} {n} existing articles filtered."),
+        };
+    }
+    Ok(redirect_ok(BACK, &msg))
+}
+
+async fn filter_delete(
+    State(s): State<AppState>,
+    lang: Lang,
+    Path(id): Path<i64>,
+) -> AppResult<Response> {
+    db::filters::delete(&s.db, id).await?;
+    Ok(redirect_ok(
+        "/feeds#filters",
+        lang.pick("Filterregel gelöscht.", "Filter rule deleted."),
+    ))
 }
 
 #[derive(Debug, Deserialize)]
@@ -431,6 +549,22 @@ struct FeedForm {
     /// Edit form only: "" = global setting, "1" = on, "0" = off.
     #[serde(default)]
     full_text: Option<String>,
+    /// "1" = the URL is a known feed, skip discovery.
+    #[serde(default)]
+    direct: Option<String>,
+}
+
+#[derive(Template)]
+#[template(path = "feed_choose.html")]
+struct FeedChoosePage {
+    t: &'static Tr,
+    lang: Lang,
+    title: String,
+    nav: &'static str,
+    intro: String,
+    found: Vec<crate::discover::Found>,
+    custom_title: String,
+    topic_id: String,
 }
 
 async fn feed_add(
@@ -438,10 +572,79 @@ async fn feed_add(
     lang: Lang,
     Form(f): Form<FeedForm>,
 ) -> AppResult<Response> {
-    let url = match valid_feed_url(&f.url, lang) {
-        Ok(u) => u,
-        Err(e) => return Ok(redirect_err("/feeds", &e)),
+    let Some(input) = crate::discover::normalize(&f.url) else {
+        return Ok(redirect_err(
+            "/feeds",
+            lang.pick(
+                "Bitte eine Feed- oder Website-Adresse angeben (http oder https).",
+                "Please enter a feed or website address (http or https).",
+            ),
+        ));
     };
+    let exists = || {
+        redirect_err(
+            "/feeds",
+            lang.pick(
+                "Dieser Feed ist bereits vorhanden.",
+                "This feed already exists.",
+            ),
+        )
+    };
+    let url = if f.direct.as_deref() == Some("1") {
+        input.to_string()
+    } else {
+        if db::feeds::find_by_url(&s.db, input.as_str())
+            .await?
+            .is_some()
+        {
+            return Ok(exists());
+        }
+        match crate::discover::discover(s.poller.http(), &input).await {
+            // Unreachable right now: add it anyway, the feed list shows the error.
+            Err(e) => {
+                tracing::info!(url = %input, error = %e, "feed discovery failed");
+                input.to_string()
+            }
+            Ok(found) if found.is_empty() => {
+                return Ok(redirect_err(
+                    "/feeds",
+                    &match lang {
+                        Lang::De => format!(
+                            "Unter {input} wurde kein Feed gefunden. Gib die Adresse des Feeds direkt an."
+                        ),
+                        Lang::En => format!(
+                            "No feed found at {input}. Please enter the feed address directly."
+                        ),
+                    },
+                ));
+            }
+            Ok(found) if found.len() == 1 => found[0].url.clone(),
+            Ok(found) => {
+                return render(&FeedChoosePage {
+                    t: lang.t(),
+                    lang,
+                    title: lang.t().choose_feed_title.into(),
+                    nav: "feeds",
+                    intro: match lang {
+                        Lang::De => format!(
+                            "{input} bietet {} Feeds an. Welchen möchtest du abonnieren?",
+                            found.len()
+                        ),
+                        Lang::En => format!(
+                            "{input} offers {} feeds. Which one do you want to subscribe to?",
+                            found.len()
+                        ),
+                    },
+                    found,
+                    custom_title: f.custom_title.clone().unwrap_or_default(),
+                    topic_id: f.topic_id.clone().unwrap_or_default(),
+                });
+            }
+        }
+    };
+    if url != input.as_str() && db::feeds::find_by_url(&s.db, &url).await?.is_some() {
+        return Ok(exists());
+    }
     let id = db::feeds::create(
         &s.db,
         &db::feeds::NewFeed {
@@ -453,13 +656,7 @@ async fn feed_add(
     )
     .await?;
     let Some(id) = id else {
-        return Ok(redirect_err(
-            "/feeds",
-            lang.pick(
-                "Dieser Feed ist bereits vorhanden.",
-                "This feed already exists.",
-            ),
-        ));
+        return Ok(exists());
     };
     // Fetch right away so problems are visible immediately.
     let feed = db::feeds::get(&s.db, id).await?.ok_or(AppError::NotFound)?;
@@ -469,6 +666,14 @@ async fn feed_add(
             Ok(r) => redirect_ok(
                 "/feeds",
                 &match lang {
+                    Lang::De if url != input.as_str() => format!(
+                        "Feed {url} gefunden und hinzugefügt, {} Artikel geladen.",
+                        r.new_articles
+                    ),
+                    Lang::En if url != input.as_str() => format!(
+                        "Found and added feed {url}, {} articles loaded.",
+                        r.new_articles
+                    ),
                     Lang::De => format!("Feed hinzugefügt, {} Artikel geladen.", r.new_articles),
                     Lang::En => format!("Feed added, {} articles loaded.", r.new_articles),
                 },
@@ -1486,6 +1691,9 @@ struct SettingsPage {
     greader_enabled: bool,
     greader_sessions: String,
     new_password: Option<String>,
+    login_enabled: bool,
+    login_sessions: i64,
+    min_password_len: usize,
 }
 
 fn setting_meta(lang: Lang) -> [(&'static str, &'static str, &'static str); 6] {
@@ -1654,6 +1862,9 @@ async fn settings_view(
             },
         },
         new_password,
+        login_enabled: s.cfg.ui_auth == crate::config::UiAuth::Password,
+        login_sessions: db::ui_sessions::count(&s.db).await?,
+        min_password_len: crate::auth::login::MIN_LEN,
     })
 }
 

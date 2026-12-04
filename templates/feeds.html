@@ -12,7 +12,8 @@
     <div class="form-grid">
       <div>
         <label for="url">{{ t.feed_url }}</label>
-        <input id="url" name="url" type="url" required placeholder="https://example.com/feed.xml">
+        <input id="url" name="url" type="text" inputmode="url" autocapitalize="off" spellcheck="false" required placeholder="example.com">
+        <div class="hint">{{ t.feed_url_hint }}</div>
       </div>
       <div>
         <label for="custom_title">{{ t.name }} <span class="hint">({{ t.optional }})</span></label>
@@ -43,6 +44,67 @@
     </table>
   </div>
   {% endif %}
+</div>
+
+<div class="card" id="filters">
+  <h2>{{ t.filters_title }}</h2>
+  <p class="small">{{ t.filters_intro }}</p>
+  {% if filters.is_empty() %}
+    <p class="muted">{{ t.no_filters }}</p>
+  {% else %}
+  <div class="table-wrap">
+    <table>
+      <thead><tr><th>{{ t.filter_scope }}</th><th>{{ t.filter_terms }}</th><th class="num">{{ t.filter_hits }}</th><th></th></tr></thead>
+      <tbody>
+      {% for r in filters %}
+      <tr>
+        <td class="small">{{ r.scope }}</td>
+        <td><span class="badge{% if r.keep %} ok{% endif %}">{{ r.mode }}</span> <span class="muted small">{{ r.field }} {{ t.filter_contains }}</span> <strong class="break">{{ r.terms }}</strong></td>
+        <td class="num">{{ r.hits }}</td>
+        <td class="actions">
+          <form method="post" action="/filters/{{ r.id }}/delete" hx-post="/filters/{{ r.id }}/delete" hx-confirm="{{ r.delete_confirm }}" hx-target="body">
+            <button class="sm danger" type="submit">{{ t.delete }}</button>
+          </form>
+        </td>
+      </tr>
+      {% endfor %}
+      </tbody>
+    </table>
+  </div>
+  {% endif %}
+  <form method="post" action="/filters" class="mt">
+    <div class="form-grid align-bottom">
+      <div>
+        <label for="filter-mode">{{ t.filter_rule }}</label>
+        <select id="filter-mode" name="mode">
+          <option value="block">{{ t.filter_block }} …</option>
+          <option value="keep">{{ t.filter_keep }} …</option>
+        </select>
+      </div>
+      <div>
+        <label for="filter-field">… {{ t.filter_contains }}</label>
+        <select id="filter-field" name="field">
+          <option value="text">{{ t.filter_field_text }}</option>
+          <option value="title">{{ t.filter_field_title }}</option>
+          <option value="url">{{ t.filter_field_url }}</option>
+        </select>
+      </div>
+      <div>
+        <label for="filter-terms">{{ t.filter_terms }}</label>
+        <input id="filter-terms" name="terms" type="text" required maxlength="1000" placeholder="Anzeige, Gewinnspiel, fußball*">
+      </div>
+      <div>
+        <label for="filter-feed">{{ t.filter_scope }}</label>
+        <select id="filter-feed" name="feed_id">
+          <option value="">{{ t.filter_all_feeds }}</option>
+          {% for f in feeds %}<option value="{{ f.id }}">{{ f.name }}</option>{% endfor %}
+        </select>
+      </div>
+    </div>
+    <label class="check mt"><input type="checkbox" name="apply" value="1" checked> {{ t.filter_apply_existing }}</label>
+    <p class="hint">{{ t.filter_keep_hint }}</p>
+    <div class="form-actions"><button class="primary" type="submit">{{ t.add_filter }}</button></div>
+  </form>
 </div>
 
 <div class="card">

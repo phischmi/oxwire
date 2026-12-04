@@ -45,7 +45,7 @@
   <input type="hidden" name="until" value="{{ until }}">
   {% if let Some(id) = feed %}<input type="hidden" name="feed" value="{{ id }}">{% endif %}
   {% if let Some(id) = topic %}<input type="hidden" name="topic" value="{{ id }}">{% endif %}
-  <button class="sm" type="submit">✓ {{ t.mark_all_read }}</button>
+  <button class="sm" type="submit" data-kb="mark-all">✓ {{ t.mark_all_read }}</button>
 </form>
 {% endif %}
 
@@ -57,8 +57,9 @@
     {% for a in articles %}{% include "article_item.html" %}{% endfor %}
   </ul>
   {% if let Some(more) = more_link %}
-  <div class="form-actions mt"><a class="btn" href="{{ more }}">{{ t.older }} →</a></div>
+  <div class="form-actions mt"><a class="btn" href="{{ more }}" data-kb="more">{{ t.older }} →</a></div>
   {% endif %}
   {% endif %}
 </div>
+<p class="hint hide-sm">{{ t.shortcuts_hint }}</p>
 {% endblock %}

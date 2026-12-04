@@ -23,6 +23,8 @@ pub enum InitialStatus {
     Open,
     /// Insert as already acknowledged with the given reason.
     Acked(&'static str),
+    /// Removed by the filter rule with this id: acknowledged and read.
+    Filtered(i64),
 }
 
 /// Insert an article unless (feed_id, dedup_key) already exists.
@@ -34,15 +36,16 @@ pub async fn insert(
     status: InitialStatus,
 ) -> Result<bool> {
     let t = now();
-    let (status_s, acked_at, reason) = match status {
-        InitialStatus::Open => ("open", None, None),
-        InitialStatus::Acked(r) => ("acked", Some(t), Some(r)),
+    let (status_s, acked_at, reason, filtered_by) = match status {
+        InitialStatus::Open => ("open", None, None, None),
+        InitialStatus::Acked(r) => ("acked", Some(t), Some(r), None),
+        InitialStatus::Filtered(rule) => ("acked", Some(t), Some("manual"), Some(rule)),
     };
     let res = sqlx::query(
         "INSERT INTO articles (feed_id, dedup_key, guid, url, title, summary, author,
                                published_at, first_seen_at, status, acked_at, ack_reason,
-                               content_html, image_url)
-         VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+                               content_html, image_url, filtered_by, read_at)
+         VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
          ON CONFLICT(feed_id, dedup_key) DO NOTHING",
     )
     .bind(feed_id)
@@ -59,6 +62,8 @@ pub async fn insert(
     .bind(reason)
     .bind(&a.content_html)
     .bind(&a.image_url)
+    .bind(filtered_by)
+    .bind(filtered_by.map(|_| t))
     .execute(&mut *conn)
     .await?;
     Ok(res.rows_affected() > 0)
@@ -89,6 +94,7 @@ pub struct ArticleRow {
     pub ack_reason: Option<String>,
     pub read_at: Option<i64>,
     pub starred_at: Option<i64>,
+    pub filtered_by: Option<i64>,
 }
 
 macro_rules! row_cols {
@@ -96,7 +102,7 @@ macro_rules! row_cols {
         "a.id, a.feed_id,
          coalesce(nullif(f.custom_title, ''), nullif(f.title, ''), f.url) AS feed_name,
          a.title, a.summary, a.url, a.image_url, a.author, a.published_at, a.first_seen_at,
-         a.status, a.ack_reason, a.read_at, a.starred_at"
+         a.status, a.ack_reason, a.read_at, a.starred_at, a.filtered_by"
     };
 }
 
