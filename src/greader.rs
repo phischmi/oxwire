@@ -345,11 +345,22 @@ async fn add_feed(
     topic: Option<i64>,
 ) -> Result<(Feed, bool), ApiError> {
     let raw = raw.strip_prefix("feed/").unwrap_or(raw).trim();
-    let u = url::Url::parse(raw).map_err(|_| bad("invalid feed URL"))?;
-    if !matches!(u.scheme(), "http" | "https") {
-        return Err(bad("invalid feed URL"));
+    let u = crate::discover::normalize(raw).ok_or(bad("invalid feed URL"))?;
+    if let Some(f) = db::feeds::find_by_url(&s.db, u.as_str()).await? {
+        return Ok((f, false));
     }
-    let url = u.to_string();
+    // Apps often pass a website address: take the first feed it announces.
+    let url = match crate::discover::discover(s.poller.http(), &u).await {
+        Ok(found) => {
+            found
+                .into_iter()
+                .next()
+                .ok_or(bad("no feed found at this address"))?
+                .url
+        }
+        // Unreachable right now: subscribe anyway, polling will retry.
+        Err(_) => u.to_string(),
+    };
     if let Some(f) = db::feeds::find_by_url(&s.db, &url).await? {
         return Ok((f, false));
     }

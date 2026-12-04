@@ -1727,6 +1727,7 @@ dependencies = [
  "base64 0.22.1",
  "chrono",
  "chrono-tz",
+ "dom_query",
  "dom_smoothie",
  "encoding_rs",
  "feed-rs",

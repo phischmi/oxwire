@@ -51,6 +51,11 @@ impl Poller {
         })
     }
 
+    /// HTTP client for feed requests (also used for feed discovery).
+    pub fn http(&self) -> &reqwest::Client {
+        &self.client
+    }
+
     /// Ask the loop to run a tick now (e.g. after adding a feed).
     pub fn wake(&self) {
         self.wake.notify_one();

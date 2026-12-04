@@ -544,6 +544,22 @@ struct FeedForm {
     /// Edit form only: "" = global setting, "1" = on, "0" = off.
     #[serde(default)]
     full_text: Option<String>,
+    /// "1" = the URL is a known feed, skip discovery.
+    #[serde(default)]
+    direct: Option<String>,
+}
+
+#[derive(Template)]
+#[template(path = "feed_choose.html")]
+struct FeedChoosePage {
+    t: &'static Tr,
+    lang: Lang,
+    title: String,
+    nav: &'static str,
+    intro: String,
+    found: Vec<crate::discover::Found>,
+    custom_title: String,
+    topic_id: String,
 }
 
 async fn feed_add(
@@ -551,10 +567,79 @@ async fn feed_add(
     lang: Lang,
     Form(f): Form<FeedForm>,
 ) -> AppResult<Response> {
-    let url = match valid_feed_url(&f.url, lang) {
-        Ok(u) => u,
-        Err(e) => return Ok(redirect_err("/feeds", &e)),
+    let Some(input) = crate::discover::normalize(&f.url) else {
+        return Ok(redirect_err(
+            "/feeds",
+            lang.pick(
+                "Bitte eine Feed- oder Website-Adresse angeben (http oder https).",
+                "Please enter a feed or website address (http or https).",
+            ),
+        ));
     };
+    let exists = || {
+        redirect_err(
+            "/feeds",
+            lang.pick(
+                "Dieser Feed ist bereits vorhanden.",
+                "This feed already exists.",
+            ),
+        )
+    };
+    let url = if f.direct.as_deref() == Some("1") {
+        input.to_string()
+    } else {
+        if db::feeds::find_by_url(&s.db, input.as_str())
+            .await?
+            .is_some()
+        {
+            return Ok(exists());
+        }
+        match crate::discover::discover(s.poller.http(), &input).await {
+            // Unreachable right now: add it anyway, the feed list shows the error.
+            Err(e) => {
+                tracing::info!(url = %input, error = %e, "feed discovery failed");
+                input.to_string()
+            }
+            Ok(found) if found.is_empty() => {
+                return Ok(redirect_err(
+                    "/feeds",
+                    &match lang {
+                        Lang::De => format!(
+                            "Unter {input} wurde kein Feed gefunden. Gib die Adresse des Feeds direkt an."
+                        ),
+                        Lang::En => format!(
+                            "No feed found at {input}. Please enter the feed address directly."
+                        ),
+                    },
+                ));
+            }
+            Ok(found) if found.len() == 1 => found[0].url.clone(),
+            Ok(found) => {
+                return render(&FeedChoosePage {
+                    t: lang.t(),
+                    lang,
+                    title: lang.t().choose_feed_title.into(),
+                    nav: "feeds",
+                    intro: match lang {
+                        Lang::De => format!(
+                            "{input} bietet {} Feeds an. Welchen möchtest du abonnieren?",
+                            found.len()
+                        ),
+                        Lang::En => format!(
+                            "{input} offers {} feeds. Which one do you want to subscribe to?",
+                            found.len()
+                        ),
+                    },
+                    found,
+                    custom_title: f.custom_title.clone().unwrap_or_default(),
+                    topic_id: f.topic_id.clone().unwrap_or_default(),
+                });
+            }
+        }
+    };
+    if url != input.as_str() && db::feeds::find_by_url(&s.db, &url).await?.is_some() {
+        return Ok(exists());
+    }
     let id = db::feeds::create(
         &s.db,
         &db::feeds::NewFeed {
@@ -566,13 +651,7 @@ async fn feed_add(
     )
     .await?;
     let Some(id) = id else {
-        return Ok(redirect_err(
-            "/feeds",
-            lang.pick(
-                "Dieser Feed ist bereits vorhanden.",
-                "This feed already exists.",
-            ),
-        ));
+        return Ok(exists());
     };
     // Fetch right away so problems are visible immediately.
     let feed = db::feeds::get(&s.db, id).await?.ok_or(AppError::NotFound)?;
@@ -582,6 +661,14 @@ async fn feed_add(
             Ok(r) => redirect_ok(
                 "/feeds",
                 &match lang {
+                    Lang::De if url != input.as_str() => format!(
+                        "Feed {url} gefunden und hinzugefügt, {} Artikel geladen.",
+                        r.new_articles
+                    ),
+                    Lang::En if url != input.as_str() => format!(
+                        "Found and added feed {url}, {} articles loaded.",
+                        r.new_articles
+                    ),
                     Lang::De => format!("Feed hinzugefügt, {} Artikel geladen.", r.new_articles),
                     Lang::En => format!("Feed added, {} articles loaded.", r.new_articles),
                 },

@@ -5,6 +5,7 @@ pub mod auth;
 pub mod config;
 pub mod db;
 pub mod digest;
+pub mod discover;
 pub mod error;
 pub mod fulltext;
 pub mod greader;

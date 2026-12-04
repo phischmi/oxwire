@@ -3,6 +3,9 @@
 /// UI texts. Every field must exist in both languages, so a missing
 /// translation is a compile error.
 pub struct Tr {
+    pub choose_feed_title: &'static str,
+    pub subscribe: &'static str,
+    pub feed_url_hint: &'static str,
     pub shortcuts_hint: &'static str,
     pub filters_title: &'static str,
     pub filters_intro: &'static str,
@@ -204,6 +207,9 @@ pub struct Tr {
 }
 
 pub static DE: Tr = Tr {
+    choose_feed_title: "Feed auswählen",
+    subscribe: "Abonnieren",
+    feed_url_hint: "Eine Website-Adresse reicht – oxwire sucht den Feed selbst.",
     shortcuts_hint: "Tipp: Mit ? siehst du alle Tastenkürzel (j/k blättern, m gelesen, s markieren).",
     filters_title: "Filterregeln",
     filters_intro: "Gefilterte Artikel landen in keinem Digest und gelten als gelesen, auch in Reader-Apps. Stichwörter mit Komma trennen; sie treffen ganze Wörter, ohne Groß-/Kleinschreibung. Ein * am Anfang oder Ende erlaubt längere Wörter (fußball* trifft auch „Fußballspiel“).",
@@ -266,7 +272,7 @@ pub static DE: Tr = Tr {
     no_digest_yet: "Noch kein Digest archiviert. Der Assistent kann den Text bei ack_batch als digest_text mitschicken.",
     export_opml: "OPML exportieren",
     add_feed: "Feed hinzufügen",
-    feed_url: "Feed-URL",
+    feed_url: "Feed- oder Website-Adresse",
     name: "Name",
     optional: "optional",
     from_feed: "aus dem Feed übernehmen",
@@ -405,6 +411,9 @@ pub static DE: Tr = Tr {
 };
 
 pub static EN: Tr = Tr {
+    choose_feed_title: "Choose a feed",
+    subscribe: "Subscribe",
+    feed_url_hint: "A website address is enough – oxwire finds the feed itself.",
     shortcuts_hint: "Tip: press ? for all keyboard shortcuts (j/k to move, m read, s star).",
     filters_title: "Filter rules",
     filters_intro: "Filtered articles never reach a digest and count as read, also in reader apps. Separate keywords with commas; they match whole words, ignoring case. A * at the start or end allows longer words (football* also matches “footballer”).",
@@ -467,7 +476,7 @@ pub static EN: Tr = Tr {
     no_digest_yet: "No digest archived yet. The assistant can send the text as digest_text with ack_batch.",
     export_opml: "Export OPML",
     add_feed: "Add feed",
-    feed_url: "Feed URL",
+    feed_url: "Feed or website address",
     name: "Name",
     optional: "optional",
     from_feed: "taken from the feed",

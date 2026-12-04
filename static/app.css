@@ -432,3 +432,5 @@ kbd {
   font: 600 .8rem/1.4 ui-monospace, SFMono-Regular, Menlo, monospace;
   border: 1px solid var(--border); border-bottom-width: 2px; border-radius: 4px; background: var(--surface);
 }
+.choose-row { display: flex; gap: 1rem; align-items: center; justify-content: space-between; padding: .6rem 0; }
+.choose-row .grow { min-width: 0; flex: 1; }

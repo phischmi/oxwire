@@ -12,7 +12,8 @@
     <div class="form-grid">
       <div>
         <label for="url">{{ t.feed_url }}</label>
-        <input id="url" name="url" type="url" required placeholder="https://example.com/feed.xml">
+        <input id="url" name="url" type="text" inputmode="url" autocapitalize="off" spellcheck="false" required placeholder="example.com">
+        <div class="hint">{{ t.feed_url_hint }}</div>
       </div>
       <div>
         <label for="custom_title">{{ t.name }} <span class="hint">({{ t.optional }})</span></label>

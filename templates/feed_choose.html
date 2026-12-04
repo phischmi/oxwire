@@ -1,0 +1,25 @@
+{% extends "base.html" %}
+{% block content %}
+<div class="page-head"><h1>{{ title }}</h1></div>
+<div class="card">
+  <p>{{ intro }}</p>
+  <ul class="list">
+    {% for f in found %}
+    <li class="choose-row">
+      <div class="grow">
+        <strong>{% if let Some(name) = f.title %}{{ name }}{% else %}{{ f.url }}{% endif %}</strong>
+        <div class="muted small mono break">{{ f.url }}</div>
+      </div>
+      <form method="post" action="/feeds">
+        <input type="hidden" name="url" value="{{ f.url }}">
+        <input type="hidden" name="custom_title" value="{{ custom_title }}">
+        <input type="hidden" name="topic_id" value="{{ topic_id }}">
+        <input type="hidden" name="direct" value="1">
+        <button class="primary sm" type="submit">{{ t.subscribe }}</button>
+      </form>
+    </li>
+    {% endfor %}
+  </ul>
+  <div class="form-actions mt"><a class="btn ghost" href="/feeds">← {{ t.nav_feeds }}</a></div>
+</div>
+{% endblock %}
