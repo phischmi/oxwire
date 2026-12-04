@@ -28,6 +28,11 @@ use crate::{app::AppState, auth, mcp};
 /// Cache-busting token for static assets.
 pub const ASSET_VERSION: &str = env!("CARGO_PKG_VERSION");
 
+/// Linked in the footer of every page. The AGPL asks anyone who runs a
+/// modified version as a service to offer its source, so forks point
+/// `repository` in Cargo.toml at their own code.
+pub const SOURCE_URL: &str = env!("CARGO_PKG_REPOSITORY");
+
 pub fn router(state: AppState, shutdown: CancellationToken) -> Router {
     let mcp_service = mcp::service(state.digest.clone(), &state.cfg, shutdown);
 

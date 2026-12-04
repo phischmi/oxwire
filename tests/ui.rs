@@ -73,6 +73,12 @@ async fn all_pages_render() {
             !html.contains("<b>Titel</b>"),
             "{path}: HTML in titles must be escaped"
         );
+        if html.contains("</html>") {
+            assert!(
+                html.contains(r#"<a href="https://github.com/phischmi/oxwire""#),
+                "{path}: every page links to the source code (AGPL)"
+            );
+        }
     }
     let resp = app
         .clone()
