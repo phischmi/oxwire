@@ -140,8 +140,17 @@ nav.main a.active { background: var(--accent-soft); color: var(--accent); }
 main {
   max-width: 1100px;
   margin: 0 auto;
-  padding: 1.5rem 1rem 4rem;
+  padding: 1.5rem 1rem 2.5rem;
 }
+
+.site-footer {
+  max-width: 1100px;
+  margin: 0 auto;
+  padding: 0 1rem 2rem;
+  font-size: .8rem;
+  color: var(--muted);
+}
+.site-footer a { color: inherit; }
 
 h1 { font-size: 1.55rem; letter-spacing: -.02em; margin: 0 0 1rem; }
 h2 { font-size: 1.15rem; margin: 0 0 .75rem; }
