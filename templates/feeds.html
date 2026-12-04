@@ -73,7 +73,7 @@
   </div>
   {% endif %}
   <form method="post" action="/filters" class="mt">
-    <div class="form-grid">
+    <div class="form-grid align-bottom">
       <div>
         <label for="filter-mode">{{ t.filter_rule }}</label>
         <select id="filter-mode" name="mode">
@@ -101,7 +101,7 @@
         </select>
       </div>
     </div>
-    <label class="check"><input type="checkbox" name="apply" value="1" checked> {{ t.filter_apply_existing }}</label>
+    <label class="check mt"><input type="checkbox" name="apply" value="1" checked> {{ t.filter_apply_existing }}</label>
     <p class="hint">{{ t.filter_keep_hint }}</p>
     <div class="form-actions"><button class="primary" type="submit">{{ t.add_filter }}</button></div>
   </form>

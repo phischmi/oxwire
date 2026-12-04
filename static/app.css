@@ -243,6 +243,8 @@ input:focus, select:focus, textarea:focus {
 input[type=file] { font: inherit; color: var(--muted); }
 
 .form-grid { display: grid; gap: .9rem; grid-template-columns: repeat(auto-fit, minmax(240px, 1fr)); }
+/* Controls line up even when a label wraps onto two lines. */
+.form-grid.align-bottom { align-items: end; }
 .form-row { margin-bottom: .9rem; }
 .form-actions { display: flex; gap: .5rem; flex-wrap: wrap; align-items: center; margin-top: .4rem; }
 .check { display: flex; align-items: center; gap: .45rem; font-weight: 500; }
