@@ -40,12 +40,12 @@ jobs:
     steps:
       - uses: actions/checkout@v7
 
-      - name: Tag passt zur Version in Cargo.toml
+      - name: Tag matches the version in Cargo.toml
         if: startsWith(github.ref, 'refs/tags/v')
         run: |
           v=$(sed -n 's/^version = "\(.*\)"/\1/p' Cargo.toml | head -n1)
           if [ "v$v" != "$GITHUB_REF_NAME" ]; then
-            echo "::error::Tag $GITHUB_REF_NAME passt nicht zu Cargo.toml ($v)"; exit 1
+            echo "::error::Tag $GITHUB_REF_NAME does not match Cargo.toml ($v)"; exit 1
           fi
 
       - uses: docker/setup-buildx-action@v4
@@ -70,12 +70,12 @@ jobs:
           username: ${{ github.actor }}
           password: ${{ secrets.GITHUB_TOKEN }}
 
-      # amd64 only. Add "linux/arm64" for ARM hosts: the build cross-compiles
-      # without QEMU (see Dockerfile) but takes about twice as long.
+      # Multi-arch image for x86 servers and ARM hosts (Raspberry Pi 4/5, ARM NAS).
+      # Both binaries are cross-compiled on the amd64 runner, no QEMU (see Dockerfile).
       - uses: docker/build-push-action@v7
         with:
           context: .
-          platforms: linux/amd64
+          platforms: linux/amd64,linux/arm64
           push: ${{ github.event_name != 'pull_request' }}
           tags: ${{ steps.meta.outputs.tags }}
           labels: ${{ steps.meta.outputs.labels }}

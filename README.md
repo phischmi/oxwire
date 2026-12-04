@@ -6,7 +6,7 @@ A self-hosted RSS/Atom aggregator that lets an AI assistant write your news dige
 
 **Written in Rust and super lightweight:** one static binary with SQLite inside, about 20 MB of RAM and a
 container image of about 5 MB (compressed). There is no database server, no runtime and no JavaScript
-build, so it runs comfortably on a NAS or a small home server.
+build. Images for amd64 and arm64 run comfortably on a NAS, a small home server or a Raspberry Pi.
 
 oxwire collects articles from your feeds and offers them to an assistant such as Claude through an
 MCP server. In scheduled runs, the assistant sorts new articles into your topics, merges reports about
