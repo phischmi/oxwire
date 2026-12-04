@@ -42,6 +42,7 @@ pub fn routes() -> Router<AppState> {
         .route("/articles/{id}", get(article_page))
         .route("/articles/{id}/read", post(article_set_read))
         .route("/articles/{id}/star", post(article_set_star))
+        .route("/articles/{id}/fulltext", post(article_fulltext))
         .route("/digests", get(digests_page))
         .route("/digests/{id}", get(digest_page))
         .route("/digests/{id}/delete", post(digest_delete))
@@ -427,6 +428,9 @@ struct FeedForm {
     topic_id: Option<String>,
     #[serde(default)]
     enabled: Option<String>,
+    /// Edit form only: "" = global setting, "1" = on, "0" = off.
+    #[serde(default)]
+    full_text: Option<String>,
 }
 
 async fn feed_add(
@@ -491,6 +495,8 @@ struct FeedEditPage {
     f: FeedVm,
     custom_title: String,
     topic_id: Option<i64>,
+    full_text: Option<i64>,
+    global_full_text: bool,
     topics: Vec<Topic>,
     articles: Vec<ArticleVm>,
 }
@@ -531,6 +537,8 @@ async fn feed_edit(
         f,
         custom_title: feed.custom_title.unwrap_or_default(),
         topic_id: feed.default_topic_id,
+        full_text: feed.full_text,
+        global_full_text: s.digest.settings().await?.full_text(),
         topics: db::topics::list(&s.db).await?,
         articles,
     })
@@ -567,6 +575,10 @@ async fn feed_update(
         f.enabled.is_some(),
     )
     .await?;
+    if let Some(ft) = &f.full_text {
+        db::feeds::set_full_text(&s.db, id, ft.trim().parse().ok()).await?;
+        s.poller.wake();
+    }
     Ok(redirect_ok(
         "/feeds",
         lang.pick("Feed gespeichert.", "Feed saved."),
@@ -1122,9 +1134,11 @@ struct ArticlePage {
     lang: Lang,
     title: String,
     nav: &'static str,
+    flash: Flash,
     a: ArticleVm,
     author: Option<String>,
     content: Option<String>,
+    full_article: bool,
     show_hero: bool,
     back: String,
     newer: Option<i64>,
@@ -1136,6 +1150,7 @@ async fn article_page(
     State(s): State<AppState>,
     lang: Lang,
     Path(id): Path<i64>,
+    Query(flash): Query<Flash>,
     headers: HeaderMap,
 ) -> AppResult<Response> {
     let mut row = db::articles::get(&s.db, id)
@@ -1147,6 +1162,8 @@ async fn article_page(
         row.read_at = Some(db::now());
     }
     let content = db::articles::content_html(&s.db, id).await?;
+    let full_article =
+        db::articles::fulltext_state(&s.db, id).await? == Some(crate::fulltext::STATE_FULL);
     let (newer, older) = db::articles::neighbours(&s.db, &row).await?;
     let next_unread = db::articles::next_unread(&s.db, &row).await?;
     let author = row.author.clone();
@@ -1162,14 +1179,52 @@ async fn article_page(
         lang,
         title: a.title.clone(),
         nav: "articles",
+        flash,
         author,
         content,
+        full_article,
         show_hero,
         back,
         newer,
         older,
         next_unread,
         a,
+    })
+}
+
+/// Fetch the full article now (button in the reading view), regardless of
+/// the full-text settings.
+async fn article_fulltext(
+    State(s): State<AppState>,
+    lang: Lang,
+    Path(id): Path<i64>,
+) -> AppResult<Response> {
+    db::articles::get(&s.db, id)
+        .await?
+        .ok_or(AppError::NotFound)?;
+    let back = format!("/articles/{id}");
+    Ok(match s.poller.fulltext.process(id, true).await? {
+        crate::fulltext::Outcome::Replaced => redirect_ok(
+            &back,
+            lang.pick("Vollständiger Artikel geladen.", "Full article loaded."),
+        ),
+        crate::fulltext::Outcome::Kept => redirect_err(
+            &back,
+            lang.pick(
+                "Die Webseite liefert keinen passenden längeren Text als der Feed, z. B. wegen einer Bezahlschranke, eines Cookie-Banners oder weil sie nur per JavaScript lädt.",
+                "The web page has no matching text beyond the feed, e.g. because of a paywall, a cookie banner or because it only loads via JavaScript.",
+            ),
+        ),
+        crate::fulltext::Outcome::Failed(e) => redirect_err(
+            &back,
+            &format!(
+                "{}: {e}",
+                lang.pick(
+                    "Artikel konnte nicht geladen werden",
+                    "Could not load the article"
+                )
+            ),
+        ),
     })
 }
 
@@ -1417,6 +1472,7 @@ struct SettingsPage {
     flash: Flash,
     skip_read: bool,
     read_on_ack: bool,
+    full_text: bool,
     settings: Vec<SettingVm>,
     mcp_url: String,
     clients: Vec<ClientVm>,
@@ -1564,6 +1620,7 @@ async fn settings_view(
         flash,
         skip_read: cur.skip_read(),
         read_on_ack: cur.read_on_ack(),
+        full_text: cur.full_text(),
         settings,
         mcp_url: s.cfg.mcp_resource(),
         clients,

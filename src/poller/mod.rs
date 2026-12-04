@@ -30,6 +30,7 @@ pub struct Poller {
     cfg: Arc<Config>,
     client: reqwest::Client,
     wake: Arc<Notify>,
+    pub fulltext: crate::fulltext::FullText,
 }
 
 #[derive(Debug, Default, Clone, Copy)]
@@ -42,6 +43,7 @@ impl Poller {
     pub fn new(db: Db, cfg: Arc<Config>) -> Result<Self> {
         let client = fetch::build_client(&cfg.user_agent, cfg.feed_timeout)?;
         Ok(Self {
+            fulltext: crate::fulltext::FullText::new(db.clone(), &cfg)?,
             db,
             cfg,
             client,
@@ -57,8 +59,17 @@ impl Poller {
     pub async fn run(self, shutdown: CancellationToken) {
         info!("poller started");
         loop {
-            if let Err(e) = self.poll_due().await {
-                warn!(error = ?e, "poll tick failed");
+            let work = async {
+                if let Err(e) = self.poll_due().await {
+                    warn!(error = ?e, "poll tick failed");
+                }
+                if let Err(e) = self.load_full_texts().await {
+                    warn!(error = ?e, "full-text tick failed");
+                }
+            };
+            tokio::select! {
+                _ = work => {}
+                _ = shutdown.cancelled() => break,
             }
             tokio::select! {
                 _ = tokio::time::sleep(TICK) => {}
@@ -67,6 +78,12 @@ impl Poller {
             }
         }
         info!("poller stopped");
+    }
+
+    /// Fetch full articles for new items of feeds that only ship teasers.
+    pub async fn load_full_texts(&self) -> Result<usize> {
+        let settings = db::settings::load(&self.db, &self.cfg.defaults).await?;
+        self.fulltext.run_pending(settings.full_text()).await
     }
 
     /// Poll all due feeds with bounded concurrency.

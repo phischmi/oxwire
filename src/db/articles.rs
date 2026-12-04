@@ -162,6 +162,17 @@ pub async fn content_html(db: &Db, id: i64) -> Result<Option<String>> {
     )
 }
 
+/// Full-text state of an article (see [`crate::fulltext`]).
+pub async fn fulltext_state(db: &Db, id: i64) -> Result<Option<i64>> {
+    Ok(
+        sqlx::query_scalar("SELECT fulltext_state FROM articles WHERE id = ?")
+            .bind(id)
+            .fetch_optional(db)
+            .await?
+            .flatten(),
+    )
+}
+
 /// Neighbours in the default list order (newest first): (newer, older).
 pub async fn neighbours(db: &Db, a: &ArticleRow) -> Result<(Option<i64>, Option<i64>)> {
     let newer = sqlx::query_scalar(

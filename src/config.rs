@@ -19,6 +19,8 @@ pub struct SettingDefaults {
     pub skip_read: i64,
     /// 1 = articles covered by an acknowledged digest are marked read.
     pub read_on_ack: i64,
+    /// 1 = fetch the full article page when a feed only ships a teaser.
+    pub full_text: i64,
 }
 
 #[derive(Debug, Clone)]
@@ -32,6 +34,9 @@ pub struct Config {
     pub feed_timeout: Duration,
     pub fetch_concurrency: usize,
     pub user_agent: String,
+    /// Allow full-text fetches from private/loopback addresses (default: no,
+    /// article links come from third parties).
+    pub full_text_allow_private: bool,
     /// Optional static bearer token accepted on `/mcp` in addition to OAuth.
     pub mcp_static_token: Option<String>,
     /// Secret path token for the Atom feed of archived digests.
@@ -99,7 +104,9 @@ impl Config {
             stale_ack_hours: parse_var("OXWIRE_STALE_ACK_HOURS", 10)?,
             skip_read: i64::from(parse_var("OXWIRE_DIGEST_SKIP_READ", true)?),
             read_on_ack: i64::from(parse_var("OXWIRE_DIGEST_MARKS_READ", true)?),
+            full_text: i64::from(parse_var("OXWIRE_FULL_TEXT", false)?),
         };
+        let full_text_allow_private = parse_var("OXWIRE_FULL_TEXT_ALLOW_PRIVATE", false)?;
 
         let mcp_static_token = var("OXWIRE_MCP_TOKEN");
         if let Some(t) = &mcp_static_token
@@ -138,6 +145,7 @@ impl Config {
                     env!("CARGO_PKG_VERSION")
                 )
             }),
+            full_text_allow_private,
             mcp_static_token,
             digest_feed_token,
             oauth_redirect_uris,
@@ -172,10 +180,12 @@ impl Config {
                 stale_ack_hours: 10,
                 skip_read: 1,
                 read_on_ack: 1,
+                full_text: 0,
             },
             feed_timeout: Duration::from_secs(5),
             fetch_concurrency: 2,
             user_agent: "oxwire-test".into(),
+            full_text_allow_private: true,
             mcp_static_token: None,
             digest_feed_token: None,
             oauth_redirect_uris: vec!["https://claude.ai/api/mcp/auth_callback".into()],
