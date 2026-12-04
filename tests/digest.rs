@@ -74,7 +74,7 @@ async fn digest_is_resolved_ordered_and_published() {
         title: Some("  Große   Lage  ".into()),
         intro: Some("Kurzer Überblick.".into()),
         sections: vec![
-            section("Sonstiges", vec![item("Rest", &[c])]),
+            section("Other", vec![item("Rest", &[c])]),
             section("politik", vec![item("Wahl", &[b, a, 9999])]),
             section("Kultur", vec![item("Kino", &[])]),
             section("Wirtschaft", vec![item("Börse", &[a])]),
@@ -101,7 +101,7 @@ async fn digest_is_resolved_ordered_and_published() {
     let doc = d.doc().unwrap();
     assert_eq!(doc.title, "Große Lage");
     let topics: Vec<&str> = doc.sections.iter().map(|s| s.topic.as_str()).collect();
-    assert_eq!(topics, ["Wirtschaft", "Politik", "Kultur", "Sonstiges"]);
+    assert_eq!(topics, ["Wirtschaft", "Politik", "Kultur", "Other"]);
     // Sections with the same topic are merged; a missing headline is taken
     // from the first source.
     let politik = &doc.sections[1];
@@ -277,4 +277,140 @@ async fn web_view_shows_cards_with_pictures() {
     .unwrap();
     assert!(html.contains("Der Tag"));
     assert!(html.contains("https://img.example/a.jpg"));
+}
+
+#[tokio::test]
+async fn assistant_gets_preferences_and_recent_stories() {
+    use rmcp::{Json, handler::server::wrapper::Parameters};
+    let t = common::setup().await;
+    let s = DigestService::new(t.db.clone(), t.cfg.clone());
+    let mcp = oxwire::mcp::OxwireMcp::new(s.clone());
+
+    // Preferences are saved from the settings page.
+    let state = AppState::new(t.db.clone(), t.cfg.clone()).unwrap();
+    let app = oxwire::web::router(state, CancellationToken::new());
+    let r = app
+        .oneshot(
+            Request::builder()
+                .method("POST")
+                .uri("/settings")
+                .header("sec-fetch-site", "same-origin")
+                .header("content-type", "application/x-www-form-urlencoded")
+                .body(Body::from(
+                    "digest_preferences=++Mehr+Lokales%0D%0Akein+Sport++&skip_read=1",
+                ))
+                .unwrap(),
+        )
+        .await
+        .unwrap();
+    assert!(r.status().is_redirection());
+    let Json(topics) = mcp.get_topics().await.unwrap();
+    assert_eq!(
+        topics.preferences.as_deref(),
+        Some("Mehr Lokales\nkein Sport")
+    );
+
+    let feed = common::add_feed(&t.db, "https://news.example/feed").await;
+    common::add_articles(&t.db, feed, "x", 1).await;
+    let id = s.create_batch(None).await.unwrap().batch_id.unwrap();
+    let mut input = common::digest("Politik", "Haushalt beschlossen", &[]);
+    input.title = Some("Der Tag".into());
+    s.ack_batch(&id, Some(&input), "mcp").await.unwrap();
+
+    common::add_articles(&t.db, feed, "y", 1).await;
+    let Json(p) = mcp
+        .get_pending_articles(Parameters(oxwire::mcp::GetPendingParams { limit: None }))
+        .await
+        .unwrap();
+    assert_eq!(p.preferences.as_deref(), Some("Mehr Lokales\nkein Sport"));
+    assert_eq!(p.recent_digests.len(), 1);
+    assert_eq!(p.recent_digests[0].title, "Der Tag");
+    assert_eq!(p.recent_digests[0].sections[0].topic, "Politik");
+    assert_eq!(
+        p.recent_digests[0].sections[0].headlines,
+        ["Haushalt beschlossen"]
+    );
+
+    // Clearing the field removes the preferences.
+    db::settings::set_text(&t.db, db::settings::DIGEST_PREFERENCES, "  ")
+        .await
+        .unwrap();
+    assert!(mcp.get_topics().await.unwrap().0.preferences.is_none());
+}
+
+#[tokio::test]
+async fn catch_all_topic_can_be_renamed() {
+    let t = common::setup().await;
+    let s = DigestService::new(t.db.clone(), t.cfg.clone());
+    db::topics::create(&t.db, "Politik", "", 0).await.unwrap();
+    assert_eq!(db::topics::fallback_name(&t.db).await.unwrap(), "Other");
+
+    let state = AppState::new(t.db.clone(), t.cfg.clone()).unwrap();
+    let app = oxwire::web::router(state, CancellationToken::new());
+    let post = |path: &str, body: &str| {
+        Request::builder()
+            .method("POST")
+            .uri(path)
+            .header("sec-fetch-site", "same-origin")
+            .header("content-type", "application/x-www-form-urlencoded")
+            .body(Body::from(body.to_string()))
+            .unwrap()
+    };
+    let location =
+        |r: &axum::response::Response| r.headers()["location"].to_str().unwrap().to_string();
+    // Renaming to an existing topic is refused.
+    let r = app
+        .clone()
+        .oneshot(post("/topics/fallback", "name=politik"))
+        .await
+        .unwrap();
+    assert!(location(&r).contains("err="), "{}", location(&r));
+    let r = app
+        .clone()
+        .oneshot(post("/topics/fallback", "name=+Sonstiges+"))
+        .await
+        .unwrap();
+    assert!(location(&r).contains("ok="), "{}", location(&r));
+    assert_eq!(db::topics::fallback_name(&t.db).await.unwrap(), "Sonstiges");
+    // A topic with the catch-all name cannot be created.
+    let r = app
+        .clone()
+        .oneshot(post("/topics", "name=sonstiges"))
+        .await
+        .unwrap();
+    assert!(location(&r).contains("err="), "{}", location(&r));
+
+    // The digest puts the renamed catch-all topic last.
+    let feed = common::add_feed(&t.db, "https://news.example/feed").await;
+    common::add_articles(&t.db, feed, "x", 1).await;
+    let id = s.create_batch(None).await.unwrap().batch_id.unwrap();
+    let input = DigestInput {
+        sections: vec![
+            section("sonstiges", vec![item("Rest", &[])]),
+            section("Politik", vec![item("Wahl", &[])]),
+        ],
+        ..Default::default()
+    };
+    s.ack_batch(&id, Some(&input), "mcp").await.unwrap();
+    let doc = db::digests::get(&t.db, 1)
+        .await
+        .unwrap()
+        .unwrap()
+        .doc()
+        .unwrap();
+    let topics: Vec<&str> = doc.sections.iter().map(|s| s.topic.as_str()).collect();
+    assert_eq!(topics, ["Politik", "Sonstiges"]);
+}
+
+#[tokio::test]
+async fn existing_installations_keep_their_catch_all_name() {
+    let t = common::setup().await;
+    let migration = include_str!("../migrations/0007_fallback_topic.sql");
+    // Fresh database: nothing stored, the default applies.
+    sqlx::raw_sql(migration).execute(&t.db).await.unwrap();
+    assert_eq!(db::topics::fallback_name(&t.db).await.unwrap(), "Other");
+    // A database with data keeps the old name.
+    common::add_feed(&t.db, "https://news.example/feed").await;
+    sqlx::raw_sql(migration).execute(&t.db).await.unwrap();
+    assert_eq!(db::topics::fallback_name(&t.db).await.unwrap(), "Sonstiges");
 }

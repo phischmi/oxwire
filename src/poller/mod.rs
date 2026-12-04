@@ -71,6 +71,9 @@ impl Poller {
                 if let Err(e) = self.load_full_texts().await {
                     warn!(error = ?e, "full-text tick failed");
                 }
+                if let Err(e) = self.load_page_images().await {
+                    warn!(error = ?e, "page-image tick failed");
+                }
             };
             tokio::select! {
                 _ = work => {}
@@ -89,6 +92,15 @@ impl Poller {
     pub async fn load_full_texts(&self) -> Result<usize> {
         let settings = db::settings::load(&self.db, &self.cfg.defaults).await?;
         self.fulltext.run_pending(settings.full_text()).await
+    }
+
+    /// Take preview images from article pages for entries without one.
+    pub async fn load_page_images(&self) -> Result<usize> {
+        let settings = db::settings::load(&self.db, &self.cfg.defaults).await?;
+        if !settings.page_images() {
+            return Ok(0);
+        }
+        self.fulltext.run_page_images(settings.full_text()).await
     }
 
     /// Poll all due feeds with bounded concurrency.

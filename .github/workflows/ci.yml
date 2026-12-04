@@ -1,7 +1,7 @@
-# Tests auf jedem Push und Pull Request; Container-Image nach GHCR:
-#   Push auf main      -> ghcr.io/<owner>/oxwire:main und :sha-<kurz>
-#   Tag vX.Y.Z         -> :X.Y.Z, :X.Y und :latest
-#   Pull Request       -> Image wird nur gebaut (Dockerfile-Check), nicht gepusht
+# Tests on every push and pull request; container image to GHCR:
+#   push to main   -> ghcr.io/<owner>/oxwire:main and :sha-<short>
+#   tag vX.Y.Z     -> :X.Y.Z, :X.Y and :latest
+#   pull request   -> image is built (Dockerfile check) but not pushed
 name: CI
 
 on:
@@ -70,8 +70,8 @@ jobs:
           username: ${{ github.actor }}
           password: ${{ secrets.GITHUB_TOKEN }}
 
-      # Das NAS ist x86_64. Für arm64 zusätzlich "linux/arm64" eintragen; der Build
-      # cross-compiliert dann ohne QEMU (siehe Dockerfile), dauert aber doppelt so lange.
+      # amd64 only. Add "linux/arm64" for ARM hosts: the build cross-compiles
+      # without QEMU (see Dockerfile) but takes about twice as long.
       - uses: docker/build-push-action@v7
         with:
           context: .

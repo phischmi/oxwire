@@ -20,6 +20,8 @@ pub struct Settings {
     pub read_on_ack: i64,
     /// 1 = fetch full articles for feeds that only ship a teaser.
     pub full_text: i64,
+    /// 1 = take a preview image from the article page when the feed has none.
+    pub page_images: i64,
 }
 
 /// (key, min, max)
@@ -33,6 +35,7 @@ pub const BOUNDS: &[(&str, i64, i64)] = &[
     ("skip_read", 0, 1),
     ("read_on_ack", 0, 1),
     ("full_text", 0, 1),
+    ("page_images", 0, 1),
 ];
 
 pub fn clamp(key: &str, v: i64) -> i64 {
@@ -64,6 +67,7 @@ pub async fn load(db: &Db, d: &SettingDefaults) -> Result<Settings> {
         skip_read: get("skip_read", d.skip_read),
         read_on_ack: get("read_on_ack", d.read_on_ack),
         full_text: get("full_text", d.full_text),
+        page_images: get("page_images", d.page_images),
     })
 }
 
@@ -89,6 +93,39 @@ pub async fn reset(db: &Db, key: &str) -> Result<()> {
         .bind(key)
         .execute(db)
         .await?;
+    Ok(())
+}
+
+/// Free-text setting: the user's wishes for the digest, handed to the assistant.
+pub const DIGEST_PREFERENCES: &str = "digest_preferences";
+pub const MAX_PREFERENCES_CHARS: usize = 2000;
+
+/// Read a free-text setting (empty if unset).
+pub async fn get_text(db: &Db, key: &str) -> Result<String> {
+    Ok(
+        sqlx::query_scalar("SELECT value FROM settings WHERE key = ?")
+            .bind(key)
+            .fetch_optional(db)
+            .await?
+            .unwrap_or_default(),
+    )
+}
+
+/// Store a free-text setting; an empty value removes it.
+pub async fn set_text(db: &Db, key: &str, value: &str) -> Result<()> {
+    let value = value.replace("\r\n", "\n");
+    let value = value.trim();
+    if value.is_empty() {
+        return reset(db, key).await;
+    }
+    sqlx::query(
+        "INSERT INTO settings (key, value) VALUES (?, ?) \
+         ON CONFLICT(key) DO UPDATE SET value = excluded.value",
+    )
+    .bind(key)
+    .bind(crate::text::truncate(value, MAX_PREFERENCES_CHARS))
+    .execute(db)
+    .await?;
     Ok(())
 }
 
@@ -125,5 +162,9 @@ impl Settings {
 
     pub fn full_text(&self) -> bool {
         self.full_text != 0
+    }
+
+    pub fn page_images(&self) -> bool {
+        self.page_images != 0
     }
 }

@@ -84,14 +84,23 @@ pub async fn overview_all(db: &Db) -> Result<Vec<FeedOverview>> {
 }
 
 async fn overview_inner(db: &Db, include_digest: bool) -> Result<Vec<FeedOverview>> {
-    Ok(sqlx::query_as::<_, FeedOverview>(concat!("SELECT ", cols!(), ", t.name AS topic_name,
-                (SELECT count(*) FROM articles a WHERE a.feed_id = f.id) AS article_count,
-                (SELECT count(*) FROM articles a WHERE a.feed_id = f.id AND a.status = 'open') AS open_count,
-                (SELECT count(*) FROM articles a WHERE a.feed_id = f.id AND a.read_at IS NULL) AS unread_count
-         FROM feeds f LEFT JOIN topics t ON t.id = f.default_topic_id
+    Ok(sqlx::query_as::<_, FeedOverview>(concat!(
+        "SELECT ",
+        cols!(),
+        ", t.name AS topic_name,
+                coalesce(c.total, 0) AS article_count,
+                coalesce(c.open, 0) AS open_count,
+                coalesce(c.unread, 0) AS unread_count
+         FROM feeds f
+         LEFT JOIN topics t ON t.id = f.default_topic_id
+         LEFT JOIN (SELECT feed_id, count(*) AS total,
+                           sum(status = 'open') AS open,
+                           sum(read_at IS NULL) AS unread
+                    FROM articles GROUP BY feed_id) c ON c.feed_id = f.id
          WHERE ?1 OR f.kind = 'rss'
          ORDER BY f.error_count > 0 DESC,
-                  lower(coalesce(nullif(f.custom_title, ''), nullif(f.title, ''), f.url))"))
+                  lower(coalesce(nullif(f.custom_title, ''), nullif(f.title, ''), f.url))"
+    ))
     .bind(include_digest)
     .fetch_all(db)
     .await?)

@@ -1,5 +1,5 @@
-# Wöchentliche Update-PRs, gruppiert, damit es bei einem PR pro Ökosystem bleibt.
-# Jeder PR läuft durch CI (Tests + Image-Build); gemergt wird von Hand.
+# Weekly update PRs, grouped into one PR per ecosystem.
+# Every PR runs through CI (tests + image build); merging is manual.
 version: 2
 updates:
   - package-ecosystem: cargo

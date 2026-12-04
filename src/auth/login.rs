@@ -2,6 +2,15 @@
 //!
 //! Until a password is set, `/setup` asks for a one-time setup code that is
 //! only written to the server log, so nobody else can claim a fresh instance.
+//!
+//! * Session cookies hold 256 random bits (stored as SHA-256), are
+//!   `HttpOnly`, `SameSite=Lax` and `Secure` behind https, and expire after
+//!   90 days without use.
+//! * Failed attempts are slowed down; after ten failures in 15 minutes
+//!   sign-in pauses.
+//! * Redirects after sign-in only go to local paths.
+//! * Changing the password signs out all other sessions;
+//!   `oxwire reset-password` removes password and sessions.
 
 use std::{
     collections::VecDeque,

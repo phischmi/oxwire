@@ -2,7 +2,7 @@ mod common;
 
 use oxwire::{
     db,
-    digest::{AckStatus, DigestService, PendingArticle, provider},
+    digest::{AckStatus, DigestService},
 };
 
 fn service(t: &common::TestDb) -> DigestService {
@@ -263,51 +263,6 @@ async fn teaser_is_truncated_and_status_reflects_ack() {
     let st = s.status().await.unwrap();
     assert!(st.last_ack.is_some());
     assert_eq!(st.open, 0);
-}
-
-struct FakeProvider;
-
-impl provider::DigestProvider for FakeProvider {
-    fn name(&self) -> &str {
-        "internal:fake"
-    }
-    async fn generate(
-        &self,
-        _topics: &[db::topics::Topic],
-        articles: &[PendingArticle],
-    ) -> anyhow::Result<oxwire::digest::doc::DigestInput> {
-        let ids: Vec<i64> = articles.iter().map(|a| a.id).collect();
-        Ok(common::digest(
-            "Sonstiges",
-            &format!("{} Artikel", articles.len()),
-            &ids,
-        ))
-    }
-}
-
-#[tokio::test]
-async fn internal_provider_uses_same_batch_logic() {
-    let t = common::setup().await;
-    let s = service(&t);
-    let feed = common::add_feed(&t.db, "https://a.example/feed").await;
-    common::add_articles(&t.db, feed, "x", 2).await;
-    let out = provider::run_provider(&s, &FakeProvider)
-        .await
-        .unwrap()
-        .unwrap();
-    assert_eq!(out.acked_now, 2);
-    let (src, content): (String, String) = sqlx::query_as("SELECT source, content FROM digests")
-        .fetch_one(&t.db)
-        .await
-        .unwrap();
-    assert_eq!(src, "internal:fake");
-    assert!(content.contains("### 2 Artikel"), "{content}");
-    assert!(
-        provider::run_provider(&s, &FakeProvider)
-            .await
-            .unwrap()
-            .is_none()
-    );
 }
 
 #[tokio::test]

@@ -238,3 +238,81 @@ async fn button_in_reading_view_loads_article() {
     assert!(html.contains("Gemeinderat"));
     assert!(!html.contains("/fulltext\""), "button gone once loaded");
 }
+
+async fn page(Path(slug): Path<String>) -> impl IntoResponse {
+    let head = match slug.as_str() {
+        "a" => {
+            r#"<meta property="og:image" content="/img/a.jpg"><meta name="twitter:image" content="/img/other.jpg">"#
+        }
+        "b" => r#"<meta name="twitter:image" content="img/b.png">"#,
+        "logo1" | "logo2" => r#"<meta property="og:image" content="https://cdn.example/logo.png">"#,
+        _ => "",
+    };
+    Html(format!(
+        "<html><head><title>{slug}</title>{head}</head><body>{}</body></html>",
+        "<p>Text</p>".repeat(2000)
+    ))
+}
+
+#[tokio::test]
+async fn preview_images_from_article_pages() {
+    let t = common::setup().await;
+    let listener = tokio::net::TcpListener::bind("127.0.0.1:0").await.unwrap();
+    let base = format!("http://{}", listener.local_addr().unwrap());
+    let app = Router::new().route("/p/{slug}", get(page));
+    tokio::spawn(async move { axum::serve(listener, app).await.unwrap() });
+
+    let feed_id = common::add_feed(&t.db, &format!("{base}/feed.xml")).await;
+    let mut conn = t.db.acquire().await.unwrap();
+    for slug in ["a", "b", "logo1", "logo2", "none"] {
+        db::articles::insert(
+            &mut conn,
+            feed_id,
+            &db::articles::NewArticle {
+                dedup_key: slug.into(),
+                guid: Some(slug.into()),
+                title: slug.into(),
+                url: Some(format!("{base}/p/{slug}")),
+                ..Default::default()
+            },
+            db::articles::InitialStatus::Open,
+        )
+        .await
+        .unwrap();
+    }
+    drop(conn);
+    let poller = Poller::new(t.db.clone(), t.cfg.clone()).unwrap();
+
+    // Off: nothing is fetched.
+    assert_eq!(poller.load_page_images().await.unwrap(), 0);
+
+    db::settings::set(&t.db, "page_images", 1).await.unwrap();
+    // a, b and the first logo page; the second logo page rejects the first.
+    assert_eq!(poller.load_page_images().await.unwrap(), 3);
+    let image = |guid: &'static str| {
+        let db = t.db.clone();
+        async move {
+            sqlx::query_as::<_, (Option<String>, Option<i64>)>(
+                "SELECT image_url, image_lookup FROM articles WHERE guid = ?",
+            )
+            .bind(guid)
+            .fetch_one(&db)
+            .await
+            .unwrap()
+        }
+    };
+    assert_eq!(
+        image("a").await,
+        (Some(format!("{base}/img/a.jpg")), Some(1))
+    );
+    assert_eq!(
+        image("b").await,
+        (Some(format!("{base}/p/img/b.png")), Some(1))
+    );
+    // The same picture on two pages of one site is its logo, not a preview.
+    assert_eq!(image("logo1").await, (None, Some(3)));
+    assert_eq!(image("logo2").await, (None, Some(3)));
+    assert_eq!(image("none").await, (None, Some(2)));
+    // Each article is looked up once.
+    assert_eq!(poller.load_page_images().await.unwrap(), 0);
+}

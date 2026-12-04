@@ -1,4 +1,9 @@
-//! HTTP routing: UI, OAuth, MCP, health, static assets.
+//! HTTP routing: UI, OAuth, MCP, reader API, Atom feed, health, static assets.
+//!
+//! The UI rejects cross-site form posts (`Sec-Fetch-Site` / `Origin` check)
+//! and sends a strict CSP plus `X-Frame-Options: DENY`. Images are loaded
+//! directly from the publishers (`img-src https:`, no referrer). The MCP
+//! transport checks the `Host` header against DNS rebinding.
 
 pub mod i18n;
 pub mod pages;

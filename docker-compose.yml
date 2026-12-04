@@ -1,24 +1,27 @@
-# oxwire hinter Traefik v3.
+# oxwire behind Traefik v3.
 #
-# Voraussetzungen:
-#   - externes Docker-Netzwerk, in dem Traefik hängt (hier: "proxy")
-#   - Middleware "crowdsec" existiert bereits.
-#     Das Suffix (@file / @docker) an deinen Provider anpassen!
-#   - Die Weboberfläche hat eine eigene Anmeldung (Einrichtungscode beim ersten Start im Log:
-#     docker compose logs oxwire | grep setup). Wer lieber Basic-Auth am Proxy nutzt:
-#     OXWIRE_UI_AUTH=proxy setzen und die Middleware an den Router oxwire-ui hängen.
-#   - .env mit OXWIRE_HOST (siehe .env.example)
+# Requirements:
+#   - an external Docker network that Traefik is attached to (here: "proxy")
+#   - a .env file with at least OXWIRE_HOST (see .env.example)
+#
+# First start: open https://<OXWIRE_HOST> and set a password with the setup
+# code from the log:  docker compose logs oxwire | grep -i setup
+#
+# All paths can share one router: the web UI has its own sign-in, and the
+# machine endpoints (MCP, OAuth, reader API, Atom feed) check their own
+# credentials. If you prefer authentication at the proxy instead
+# (OXWIRE_UI_AUTH=proxy), put your auth middleware on the main router and
+# give the machine endpoints a second router without it – see the commented
+# block at the end.
 
 services:
   oxwire:
-    # Fertiges Image aus der GitHub Container Registry (gebaut von .github/workflows/ci.yml).
-    # :latest = neuestes Release (Git-Tag vX.Y.Z); fest pinnen z. B. mit :0.1.0, Stand von main: :main
+    # Release image from GitHub Container Registry.
+    # :latest = newest release, :X.Y.Z = a fixed release, :main = current main branch.
     image: ghcr.io/phischmi/oxwire:latest
-    # Stattdessen selbst bauen: image-Zeile oben ersetzen durch
+    # To build it yourself instead:
     #   image: oxwire:latest
-    #   build:
-    #     context: .
-    #     platforms: [linux/amd64]
+    #   build: { context: ., platforms: [linux/amd64] }
     container_name: oxwire
     restart: unless-stopped
     env_file: .env
@@ -26,62 +29,29 @@ services:
       OXWIRE_PUBLIC_URL: https://${OXWIRE_HOST}
     volumes:
       - oxwire-data:/data
-      # Alternativ Bind-Mount (Verzeichnis muss UID 65532 gehören oder `user:` setzen):
-      # - /volume1/docker/oxwire/data:/data
-    # user: "1000:10"
+      # Or a bind mount (the directory must belong to UID 65532, or set `user:`):
+      # - /srv/oxwire:/data
+    # user: "1000:1000"
     networks:
       - proxy
     labels:
       - traefik.enable=true
       - traefik.docker.network=proxy
       - traefik.http.services.oxwire.loadbalancer.server.port=8080
+      - traefik.http.routers.oxwire.rule=Host(`${OXWIRE_HOST}`)
+      - traefik.http.routers.oxwire.entrypoints=websecure
+      - traefik.http.routers.oxwire.tls=true
+      - traefik.http.routers.oxwire.service=oxwire
+      # Optional middlewares, e.g. CrowdSec:
+      # - traefik.http.routers.oxwire.middlewares=crowdsec@file
 
-      # 1) Web-UI inkl. OAuth-Freigabeseite (/oauth/authorize): Anmeldung über oxwire
-      - traefik.http.routers.oxwire-ui.rule=Host(`${OXWIRE_HOST}`)
-      - traefik.http.routers.oxwire-ui.entrypoints=websecure
-      - traefik.http.routers.oxwire-ui.tls=true
-      - traefik.http.routers.oxwire-ui.middlewares=crowdsec@file
-      - traefik.http.routers.oxwire-ui.service=oxwire
-      - traefik.http.routers.oxwire-ui.priority=10
-
-      # 2) Maschinen-Endpunkte für Claude: MCP + OAuth-Discovery/Token/Registrierung.
-      #    Kein Basic-Auth (Claudes Backend ruft sie auf); oxwire prüft selbst das Bearer-Token.
-      - traefik.http.routers.oxwire-mcp.rule=Host(`${OXWIRE_HOST}`) && (Path(`/mcp`) || PathPrefix(`/.well-known/oauth-`) || Path(`/oauth/token`) || Path(`/oauth/register`))
-      - traefik.http.routers.oxwire-mcp.entrypoints=websecure
-      - traefik.http.routers.oxwire-mcp.tls=true
-      - traefik.http.routers.oxwire-mcp.middlewares=crowdsec@file
-      # Optionale Härtung: nur Anthropics Egress-Netz zulassen (bricht, falls Anthropic die IPs ändert,
-      # und sperrt Claude Code/Tests von anderswo aus):
-      # - traefik.http.middlewares.oxwire-anthropic.ipallowlist.sourcerange=160.79.104.0/21
-      # - traefik.http.routers.oxwire-mcp.middlewares=crowdsec@file,oxwire-anthropic
-      - traefik.http.routers.oxwire-mcp.service=oxwire
-      - traefik.http.routers.oxwire-mcp.priority=100
-
-      # 3) Atom-Feed der Digests (geheimes Token im Pfad) für Feed-Reader, ohne Basic-Auth
-      - traefik.http.routers.oxwire-feed.rule=Host(`${OXWIRE_HOST}`) && PathPrefix(`/feed/`)
-      - traefik.http.routers.oxwire-feed.entrypoints=websecure
-      - traefik.http.routers.oxwire-feed.tls=true
-      - traefik.http.routers.oxwire-feed.middlewares=crowdsec@file
-      - traefik.http.routers.oxwire-feed.service=oxwire
-      - traefik.http.routers.oxwire-feed.priority=100
-
-      # 4) Reader-Apps (Google-Reader-API, z. B. Capy Reader): eigene Anmeldung per
-      #    Benutzername/Passwort aus den oxwire-Einstellungen, daher ohne Basic-Auth.
-      - traefik.http.routers.oxwire-reader.rule=Host(`${OXWIRE_HOST}`) && (Path(`/accounts/ClientLogin`) || PathPrefix(`/reader/api/0/`) || PathPrefix(`/api/greader.php/`))
-      - traefik.http.routers.oxwire-reader.entrypoints=websecure
-      - traefik.http.routers.oxwire-reader.tls=true
-      - traefik.http.routers.oxwire-reader.middlewares=crowdsec@file
-      - traefik.http.routers.oxwire-reader.service=oxwire
-      - traefik.http.routers.oxwire-reader.priority=100
-
-      # 5) Statische Dateien (CSS, JS, Icons, Web-App-Manifest) ohne Basic-Auth: Homescreen-Icons
-      #    und Manifest werden von Browsern/iOS oft ohne Zugangsdaten geladen. Nichts davon ist geheim.
-      - traefik.http.routers.oxwire-static.rule=Host(`${OXWIRE_HOST}`) && PathPrefix(`/static/`)
-      - traefik.http.routers.oxwire-static.entrypoints=websecure
-      - traefik.http.routers.oxwire-static.tls=true
-      - traefik.http.routers.oxwire-static.middlewares=crowdsec@file
-      - traefik.http.routers.oxwire-static.service=oxwire
-      - traefik.http.routers.oxwire-static.priority=100
+      # Proxy authentication (OXWIRE_UI_AUTH=proxy): add your auth middleware to
+      # the router above and let the machine endpoints bypass it:
+      # - traefik.http.routers.oxwire-api.rule=Host(`${OXWIRE_HOST}`) && (Path(`/mcp`) || PathPrefix(`/.well-known/oauth-`) || Path(`/oauth/token`) || Path(`/oauth/register`) || PathPrefix(`/feed/`) || PathPrefix(`/static/`) || Path(`/accounts/ClientLogin`) || PathPrefix(`/reader/api/0/`) || PathPrefix(`/api/greader.php/`))
+      # - traefik.http.routers.oxwire-api.entrypoints=websecure
+      # - traefik.http.routers.oxwire-api.tls=true
+      # - traefik.http.routers.oxwire-api.service=oxwire
+      # - traefik.http.routers.oxwire-api.priority=100
 
 volumes:
   oxwire-data:

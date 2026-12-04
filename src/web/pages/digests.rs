@@ -1,0 +1,217 @@
+//! Digest archive and its Atom feed.
+
+use super::*;
+
+pub(super) struct DigestVm {
+    pub id: i64,
+    pub title: String,
+    pub image: Option<String>,
+    pub when: String,
+    pub when_abs: String,
+    pub source: String,
+    pub article_count: i64,
+    pub preview: String,
+}
+
+#[derive(Template)]
+#[template(path = "digests.html")]
+pub(super) struct DigestsPage {
+    t: &'static Tr,
+    lang: Lang,
+    title: String,
+    nav: &'static str,
+    flash: Flash,
+    digests: Vec<DigestVm>,
+    page: i64,
+    has_next: bool,
+    atom_enabled: bool,
+}
+
+#[derive(Debug, Default, Deserialize)]
+pub(super) struct PageQuery {
+    #[serde(default)]
+    page: Option<String>,
+    #[serde(flatten)]
+    flash: Flash,
+}
+
+pub(super) const DIGESTS_PER_PAGE: i64 = 20;
+
+pub(super) async fn digests_page(
+    State(s): State<AppState>,
+    lang: Lang,
+    Query(pq): Query<PageQuery>,
+) -> AppResult<Response> {
+    let now = db::now();
+    let page = opt_id(&pq.page).unwrap_or(1).max(1);
+    let total = db::digests::count(&s.db).await?;
+    let digests = db::digests::list(&s.db, DIGESTS_PER_PAGE, (page - 1) * DIGESTS_PER_PAGE)
+        .await?
+        .into_iter()
+        .map(|d| {
+            let doc = d.doc();
+            DigestVm {
+                id: d.id,
+                title: digest_title(doc.as_ref(), lang, d.created_at),
+                image: doc
+                    .as_ref()
+                    .and_then(|x| x.first_image().map(str::to_string)),
+                when: lang.ago(d.created_at, now),
+                when_abs: lang.datetime(d.created_at),
+                preview: d.preview(240),
+                source: d.source,
+                article_count: d.article_count,
+            }
+        })
+        .collect();
+    render(&DigestsPage {
+        t: lang.t(),
+        lang,
+        title: lang.t().digest_archive.into(),
+        nav: "digests",
+        flash: pq.flash,
+        digests,
+        page,
+        has_next: page * DIGESTS_PER_PAGE < total,
+        atom_enabled: s.cfg.digest_feed_token.is_some(),
+    })
+}
+
+#[derive(Template)]
+#[template(path = "digest.html")]
+pub(super) struct DigestPage {
+    t: &'static Tr,
+    lang: Lang,
+    title: String,
+    nav: &'static str,
+    d: DigestVm,
+    batch_id: String,
+    /// Old Markdown digest, rendered.
+    html: String,
+    intro: String,
+    sections: Vec<RenderSection>,
+}
+
+pub(super) async fn digest_page(
+    State(s): State<AppState>,
+    lang: Lang,
+    Path(id): Path<i64>,
+) -> AppResult<Response> {
+    let d = db::digests::get(&s.db, id)
+        .await?
+        .ok_or(AppError::NotFound)?;
+    let now = db::now();
+    let doc = d.doc();
+    let (html, intro, sections) = match &doc {
+        Some(doc) => {
+            let ids: Vec<i64> = doc
+                .sections
+                .iter()
+                .flat_map(|s| &s.items)
+                .flat_map(|i| i.sources.iter().map(|s| s.article_id))
+                .collect();
+            let existing = db::articles::existing_ids(&s.db, &ids).await?;
+            (
+                String::new(),
+                doc.intro.clone(),
+                render_sections(doc, &existing, true),
+            )
+        }
+        None => (views::markdown(&d.content), String::new(), Vec::new()),
+    };
+    render(&DigestPage {
+        t: lang.t(),
+        lang,
+        title: digest_title(doc.as_ref(), lang, d.created_at),
+        nav: "digests",
+        html,
+        intro,
+        sections,
+        batch_id: d.batch_id.clone().unwrap_or_default(),
+        d: DigestVm {
+            id: d.id,
+            title: String::new(),
+            image: None,
+            when: lang.ago(d.created_at, now),
+            when_abs: lang.datetime(d.created_at),
+            source: d.source,
+            article_count: d.article_count,
+            preview: String::new(),
+        },
+    })
+}
+
+pub(super) async fn digest_delete(
+    State(s): State<AppState>,
+    lang: Lang,
+    Path(id): Path<i64>,
+) -> AppResult<Response> {
+    db::digests::delete(&s.db, id).await?;
+    Ok(redirect_ok(
+        "/digests",
+        lang.pick("Digest gelöscht.", "Digest deleted."),
+    ))
+}
+
+// ---------------------------------------------------------------------------
+// Atom feed of archived digests
+
+pub(super) fn xml_esc(s: &str) -> String {
+    html_escape::encode_text(s).into_owned()
+}
+
+pub async fn digest_atom(
+    State(s): State<AppState>,
+    lang: Lang,
+    Path(token): Path<String>,
+) -> Response {
+    let Some(expected) = s.cfg.digest_feed_token.as_deref() else {
+        return StatusCode::NOT_FOUND.into_response();
+    };
+    if !ct_eq(expected, &token) {
+        return StatusCode::NOT_FOUND.into_response();
+    }
+    let digests = match db::digests::list(&s.db, 30, 0).await {
+        Ok(d) => d,
+        Err(e) => {
+            tracing::error!(error = ?e, "atom feed failed");
+            return StatusCode::INTERNAL_SERVER_ERROR.into_response();
+        }
+    };
+    let base = s.cfg.base();
+    let updated = digests
+        .first()
+        .map(|d| crate::util::ts_rfc3339(d.created_at))
+        .unwrap_or_else(|| crate::util::ts_rfc3339(0));
+    let mut out = format!(
+        "<?xml version=\"1.0\" encoding=\"utf-8\"?>\n<feed xmlns=\"http://www.w3.org/2005/Atom\">\n\
+         <title>oxwire Digests</title>\n<id>{base}/digests</id>\n<updated>{updated}</updated>\n\
+         <link rel=\"alternate\" href=\"{base}/digests\"/>\n<generator>oxwire</generator>\n"
+    );
+    for d in digests {
+        let doc = d.doc();
+        let ts = crate::util::ts_rfc3339(d.created_at);
+        out.push_str(&format!(
+            "<entry>\n<title>{}</title>\n<id>{base}/digests/{}</id>\n\
+             <link rel=\"alternate\" href=\"{base}/digests/{}\"/>\n<updated>{ts}</updated>\n\
+             <published>{ts}</published>\n<summary>{}</summary>\n<content type=\"html\">{}</content>\n</entry>\n",
+            xml_esc(&digest_title(doc.as_ref(), lang, d.created_at)),
+            d.id,
+            d.id,
+            xml_esc(&d.preview(300)),
+            xml_esc(&match &doc {
+                Some(doc) => crate::digest::doc::feed_html(doc),
+                None => views::markdown(&d.content),
+            }),
+        ));
+    }
+    out.push_str("</feed>\n");
+    (
+        [
+            (header::CONTENT_TYPE, "application/atom+xml; charset=utf-8"),
+            (header::CACHE_CONTROL, "private, max-age=300"),
+        ],
+        out,
+    )
+        .into_response()
+}

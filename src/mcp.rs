@@ -17,10 +17,7 @@ use tokio_util::sync::CancellationToken;
 
 use crate::{
     config::Config,
-    db::{
-        self,
-        topics::{FALLBACK_DESCRIPTION, FALLBACK_TOPIC},
-    },
+    db::{self, topics::FALLBACK_DESCRIPTION},
     digest::{
         AckOutcome, DigestService, MAX_BATCH, PendingBatch,
         doc::{DigestInput, InvalidDigest},
@@ -34,13 +31,16 @@ oxwire lays it out with the articles' pictures and sources and publishes it (web
 and the feed \"oxwire Digest\" in the user's reader app).
 
 Digest workflow (follow these steps in order):
-1. get_topics – the user's fixed topic list with descriptions.
+1. get_topics – the user's fixed topic list with descriptions, and the user's preferences \
+for the digest. Follow those preferences when choosing, weighting and wording stories.
 2. get_pending_articles – returns a batch of open articles (oldest first) and a batch_id. \
 This call does not change anything; calling it again returns the same articles.
 3. Assign every article to exactly one topic based on its content. The feed's default_topic \
 is only a hint – one feed can deliver articles for many topics. Articles that fit no topic go \
-to \"Sonstiges\". Merge reports about the same story from different feeds into one story and \
-list all their article ids.
+to the fallback topic (the last entry of get_topics). Merge reports about the same story from different feeds into one story and \
+list all their article ids. recent_digests (in the get_pending_articles response) lists the \
+stories of the last digests: do not repeat them; if a story has real news, report only what \
+is new and make clear that it is a follow-up.
 4. ack_batch(batch_id, digest) – digest is structured: sections (one per topic) with stories \
 (headline, two to four sentences of text, article_ids). Do not add links or Markdown \
 headings – oxwire adds pictures, sources and layout. This stores and publishes the digest and \
@@ -52,6 +52,11 @@ ack_batch response. Do not repeat the digest in the chat.
 
 If remaining_after_batch > 0 you may repeat steps 2–4.
 search_articles is for ad-hoc questions between digests and never changes any status.";
+
+/// Digests from this many days are handed back as `recent_digests` …
+const RECENT_DIGEST_DAYS: i64 = 3;
+/// … at most this many.
+const RECENT_DIGESTS: i64 = 3;
 
 #[derive(Clone)]
 pub struct OxwireMcp {
@@ -69,6 +74,24 @@ pub struct TopicInfo {
 pub struct TopicsResponse {
     /// Fixed topic list. Assign each article to exactly one of these names.
     pub topics: Vec<TopicInfo>,
+    /// The user's wishes for the digest (what to emphasise, shorten or leave
+    /// out, tone). Follow them. Absent if the user set none.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub preferences: Option<String>,
+}
+
+#[derive(Debug, Serialize, JsonSchema)]
+pub struct RecentDigest {
+    /// When the digest was published (RFC 3339).
+    pub created_at: String,
+    pub title: String,
+    pub sections: Vec<RecentSection>,
+}
+
+#[derive(Debug, Serialize, JsonSchema)]
+pub struct RecentSection {
+    pub topic: String,
+    pub headlines: Vec<String>,
 }
 
 #[derive(Debug, Deserialize, JsonSchema)]
@@ -84,6 +107,13 @@ pub struct PendingResponse {
     pub batch: PendingBatch,
     /// The topic list again, so the digest can be written even if get_topics was skipped.
     pub topics: Vec<TopicInfo>,
+    /// The user's wishes for the digest. Follow them.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub preferences: Option<String>,
+    /// Stories of the digests from the last three days, newest first. Do not
+    /// repeat them; report only real news on them, marked as a follow-up.
+    #[serde(skip_serializing_if = "Vec::is_empty")]
+    pub recent_digests: Vec<RecentDigest>,
     /// What to do next.
     pub next_step: String,
 }
@@ -154,21 +184,52 @@ impl OxwireMcp {
             })
             .collect();
         topics.push(TopicInfo {
-            name: FALLBACK_TOPIC.into(),
+            name: db::topics::fallback_name(self.digest.db()).await?,
             description: FALLBACK_DESCRIPTION.into(),
         });
         Ok(topics)
     }
 
+    async fn preferences(&self) -> anyhow::Result<Option<String>> {
+        let p = db::settings::get_text(self.digest.db(), db::settings::DIGEST_PREFERENCES).await?;
+        Ok((!p.is_empty()).then_some(p))
+    }
+
+    async fn recent_digests(&self) -> anyhow::Result<Vec<RecentDigest>> {
+        let since = db::now() - RECENT_DIGEST_DAYS * 86_400;
+        Ok(db::digests::recent(self.digest.db(), since, RECENT_DIGESTS)
+            .await?
+            .into_iter()
+            .filter_map(|d| {
+                let doc = d.doc()?;
+                Some(RecentDigest {
+                    created_at: ts_rfc3339(d.created_at),
+                    title: doc.title,
+                    sections: doc
+                        .sections
+                        .into_iter()
+                        .map(|s| RecentSection {
+                            topic: s.topic,
+                            headlines: s.items.into_iter().map(|i| i.headline).collect(),
+                        })
+                        .collect(),
+                })
+            })
+            .collect())
+    }
+
     #[tool(
         name = "get_topics",
         description = "Step 1 of a digest run. Returns the user's fixed list of topics (name + \
-        description). Every article must later be assigned to exactly one of these topics based \
-        on its content; anything that does not fit goes to \"Sonstiges\". Read-only."
+        description) and the user's preferences for the digest. Every article must later be \
+        assigned to exactly one of these topics based on its content; anything that does not fit \
+        goes to the fallback topic (the last entry). Follow the preferences when choosing and weighting stories. \
+        Read-only."
     )]
     pub async fn get_topics(&self) -> Result<Json<TopicsResponse>, String> {
         Ok(Json(TopicsResponse {
             topics: self.topic_list().await.map_err(internal)?,
+            preferences: self.preferences().await.map_err(internal)?,
         }))
     }
 
@@ -178,8 +239,9 @@ impl OxwireMcp {
         articles, oldest first, together with a batch_id and the total number of open articles. \
         Does NOT change any article status: calling it again without ack returns the same \
         articles. Each article has id, feed name, the feed's default_topic (only a hint – assign \
-        per article!), title, cleaned teaser, url and publication date. After the digest has been \
-        delivered, you MUST call ack_batch with this batch_id, otherwise the same articles show \
+        per article!), title, cleaned teaser, url and publication date. Also returns the user's preferences and \
+        recent_digests (stories of the last digests – do not repeat them). After the digest has been \
+        written, you MUST call ack_batch with this batch_id, otherwise the same articles show \
         up again next run. If batch_id is null there is nothing to do and no ack is needed."
     )]
     pub async fn get_pending_articles(
@@ -205,9 +267,16 @@ impl OxwireMcp {
                 }
             ),
         };
+        let recent_digests = if batch.batch_id.is_some() {
+            self.recent_digests().await.map_err(internal)?
+        } else {
+            Vec::new()
+        };
         Ok(Json(PendingResponse {
             batch,
             topics,
+            preferences: self.preferences().await.map_err(internal)?,
+            recent_digests,
             next_step,
         }))
     }

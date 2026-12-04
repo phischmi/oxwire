@@ -7,6 +7,11 @@
   <h2>{{ t.fetch_and_digest }}</h2>
   <form method="post" action="/settings">
     <div class="form-row">
+      <label for="digest_preferences">{{ t.preferences_label }}</label>
+      <textarea id="digest_preferences" name="digest_preferences" rows="4" maxlength="{{ max_preferences }}" placeholder="{{ t.preferences_placeholder }}">{{ preferences }}</textarea>
+      <div class="hint">{{ t.preferences_hint }}</div>
+    </div>
+    <div class="form-row">
       <input type="hidden" name="skip_read" value="0">
       <label class="check"><input type="checkbox" name="skip_read" value="1" {% if skip_read %}checked{% endif %}> {{ t.skip_read_label }}</label>
       <div class="hint">{{ t.skip_read_hint }}</div>
@@ -20,6 +25,11 @@
       <input type="hidden" name="full_text" value="0">
       <label class="check"><input type="checkbox" name="full_text" value="1" {% if full_text %}checked{% endif %}> {{ t.full_text_label }}</label>
       <div class="hint">{{ t.full_text_hint }}</div>
+    </div>
+    <div class="form-row">
+      <input type="hidden" name="page_images" value="0">
+      <label class="check"><input type="checkbox" name="page_images" value="1" {% if page_images %}checked{% endif %}> {{ t.page_images_label }}</label>
+      <div class="hint">{{ t.page_images_hint }}</div>
     </div>
     <div class="form-grid">
       {% for s in settings %}

@@ -16,7 +16,7 @@ use schemars::JsonSchema;
 use serde::{Deserialize, Serialize};
 
 use crate::{
-    db::{Db, topics::FALLBACK_TOPIC, topics::Topic},
+    db::{Db, topics::Topic},
     text::{collapse_ws, truncate},
 };
 
@@ -29,7 +29,7 @@ const MAX_HEADLINE: usize = 200;
 const MAX_TEXT: usize = 1500;
 
 // ---------------------------------------------------------------------------
-// Input (MCP tool / internal providers)
+// Input (MCP tool)
 
 /// A digest as written by the assistant. oxwire adds pictures, sources and layout.
 #[derive(Debug, Clone, Default, Deserialize, Serialize, JsonSchema)]
@@ -40,7 +40,8 @@ pub struct DigestInput {
     /// Optional overview of one to three sentences, shown above all topics.
     #[serde(default)]
     pub intro: Option<String>,
-    /// One entry per topic, using the names from get_topics ("Sonstiges" for the rest).
+    /// One entry per topic, using the names from get_topics (the last one,
+    /// the fallback topic, for everything else).
     /// oxwire orders them like the user's topic list.
     pub sections: Vec<SectionInput>,
 }
@@ -223,9 +224,14 @@ fn is_http(u: &str) -> bool {
 }
 
 /// Check the input, resolve article ids and order the sections like the
-/// user's topic list ("Sonstiges" last). Fails with [`InvalidDigest`] if
+/// user's topic list (the fallback topic last). Fails with [`InvalidDigest`] if
 /// nothing usable is left.
-pub async fn build(db: &Db, input: &DigestInput, topics: &[Topic]) -> Result<Built> {
+pub async fn build(
+    db: &Db,
+    input: &DigestInput,
+    topics: &[Topic],
+    fallback: &str,
+) -> Result<Built> {
     let mut warnings = Vec::new();
 
     // Resolve all referenced articles in one query (not the digest feed itself).
@@ -258,7 +264,7 @@ pub async fn build(db: &Db, input: &DigestInput, topics: &[Topic]) -> Result<Bui
         .collect();
     if !unknown.is_empty() {
         warnings.push(format!(
-            "Unbekannte Artikel-IDs ignoriert: {}",
+            "Unknown article ids ignored: {}",
             unknown.join(", ")
         ));
     }
@@ -267,8 +273,8 @@ pub async fn build(db: &Db, input: &DigestInput, topics: &[Topic]) -> Result<Bui
     // then the fallback topic.
     let rank_of = |name: &str, seen: usize| -> (usize, String) {
         let key = name.to_lowercase();
-        if key == FALLBACK_TOPIC.to_lowercase() || key.is_empty() {
-            return (usize::MAX, FALLBACK_TOPIC.to_string());
+        if key == fallback.to_lowercase() || key.is_empty() {
+            return (usize::MAX, fallback.to_string());
         }
         match topics.iter().position(|t| t.name.to_lowercase() == key) {
             Some(i) => (i, topics[i].name.clone()),
@@ -335,14 +341,13 @@ pub async fn build(db: &Db, input: &DigestInput, topics: &[Topic]) -> Result<Bui
     }
     if dropped > 0 {
         warnings.push(format!(
-            "{dropped} Meldung(en) ohne Überschrift oder über dem Limit von {MAX_ITEMS} wurden weggelassen."
+            "{dropped} stories without a headline or beyond the limit of {MAX_ITEMS} were left out."
         ));
     }
     if sections.is_empty() {
         return Err(InvalidDigest(
-            "Der Digest enthält keine Meldung. Jede Meldung braucht eine headline (oder \
-             article_ids, aus denen sich eine ergibt). Es wurde nichts quittiert – bitte \
-             korrigieren und ack_batch erneut aufrufen."
+            "The digest contains no story. Every story needs a headline (or article_ids to \
+             take one from). Nothing was acknowledged – fix the digest and call ack_batch again."
                 .into(),
         )
         .into());

@@ -41,6 +41,18 @@ pub async fn list(db: &Db, limit: i64, offset: i64) -> Result<Vec<Digest>> {
     .await?)
 }
 
+/// Digests created since `since`, newest first.
+pub async fn recent(db: &Db, since: i64, limit: i64) -> Result<Vec<Digest>> {
+    Ok(sqlx::query_as::<_, Digest>(
+        "SELECT id, created_at, batch_id, source, article_count, content, structure
+         FROM digests WHERE created_at >= ? ORDER BY created_at DESC, id DESC LIMIT ?",
+    )
+    .bind(since)
+    .bind(limit)
+    .fetch_all(db)
+    .await?)
+}
+
 pub async fn count(db: &Db) -> Result<i64> {
     Ok(sqlx::query_scalar("SELECT count(*) FROM digests")
         .fetch_one(db)
