@@ -61,3 +61,23 @@ pub async fn add_articles(db: &db::Db, feed_id: i64, prefix: &str, n: usize) -> 
     }
     ids
 }
+
+/// A one-story digest for `ack_batch`.
+pub fn digest(
+    topic: &str,
+    headline: &str,
+    article_ids: &[i64],
+) -> oxwire::digest::doc::DigestInput {
+    use oxwire::digest::doc::{DigestInput, ItemInput, SectionInput};
+    DigestInput {
+        sections: vec![SectionInput {
+            topic: topic.into(),
+            items: vec![ItemInput {
+                headline: headline.into(),
+                text: "Zwei Sätze. Zur Meldung.".into(),
+                article_ids: article_ids.to_vec(),
+            }],
+        }],
+        ..Default::default()
+    }
+}

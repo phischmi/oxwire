@@ -21,12 +21,17 @@ use crate::{
         self,
         topics::{FALLBACK_DESCRIPTION, FALLBACK_TOPIC},
     },
-    digest::{AckOutcome, DigestService, MAX_BATCH, PendingBatch},
+    digest::{
+        AckOutcome, DigestService, MAX_BATCH, PendingBatch,
+        doc::{DigestInput, InvalidDigest},
+    },
     util::ts_rfc3339,
 };
 
 pub const INSTRUCTIONS: &str = "\
-oxwire collects new articles from the user's RSS/Atom feeds. You turn them into a news digest.
+oxwire collects new articles from the user's RSS/Atom feeds. You turn them into a news digest; \
+oxwire lays it out with the articles' pictures and sources and publishes it (web UI, Atom feed \
+and the feed \"oxwire Digest\" in the user's reader app).
 
 Digest workflow (follow these steps in order):
 1. get_topics – the user's fixed topic list with descriptions.
@@ -34,11 +39,16 @@ Digest workflow (follow these steps in order):
 This call does not change anything; calling it again returns the same articles.
 3. Assign every article to exactly one topic based on its content. The feed's default_topic \
 is only a hint – one feed can deliver articles for many topics. Articles that fit no topic go \
-to \"Sonstiges\". Merge reports about the same story from different feeds into one item and \
-cite all sources. Write the digest grouped by topic and deliver it.
-4. ack_batch(batch_id, digest_text) – only after the digest was delivered successfully. \
-This marks exactly the articles of that batch as done; articles that arrived meanwhile stay \
-open for the next run. Repeating ack_batch is harmless.
+to \"Sonstiges\". Merge reports about the same story from different feeds into one story and \
+list all their article ids.
+4. ack_batch(batch_id, digest) – digest is structured: sections (one per topic) with stories \
+(headline, two to four sentences of text, article_ids). Do not add links or Markdown \
+headings – oxwire adds pictures, sources and layout. This stores and publishes the digest and \
+marks exactly the articles of that batch as done; articles that arrived meanwhile stay open \
+for the next run. If the digest is rejected, nothing was acknowledged: fix it and call again. \
+Repeating ack_batch is harmless.
+5. Tell the user in one short line that the digest is ready and give the digest_url from the \
+ack_batch response. Do not repeat the digest in the chat.
 
 If remaining_after_batch > 0 you may repeat steps 2–4.
 search_articles is for ad-hoc questions between digests and never changes any status.";
@@ -82,9 +92,10 @@ pub struct PendingResponse {
 pub struct AckParams {
     /// The batch_id returned by get_pending_articles.
     pub batch_id: String,
-    /// Optional: the final digest text (Markdown) to archive in oxwire.
+    /// The digest for this batch. oxwire renders and publishes it. Leave it out
+    /// only if the batch contains nothing worth reporting.
     #[serde(default)]
-    pub digest_text: Option<String>,
+    pub digest: Option<DigestInput>,
 }
 
 #[derive(Debug, Deserialize, JsonSchema)]
@@ -181,8 +192,9 @@ impl OxwireMcp {
         let next_step = match &batch.batch_id {
             None => "Nothing pending. No digest and no ack_batch needed.".to_string(),
             Some(id) => format!(
-                "Assign each article to one topic, merge duplicates across feeds, write and \
-                 deliver the digest, then call ack_batch(batch_id=\"{id}\", digest_text=...).{}",
+                "Assign each article to one topic, merge duplicates across feeds, then call \
+                 ack_batch(batch_id=\"{id}\", digest={{sections: [...]}}) and post only a \
+                 short note with the returned digest_url.{}",
                 if batch.remaining_after_batch > 0 {
                     format!(
                         " {} more open articles did not fit into this batch.",
@@ -202,22 +214,31 @@ impl OxwireMcp {
 
     #[tool(
         name = "ack_batch",
-        description = "Final step of a digest run. Call only after the digest was delivered \
-        successfully. Marks exactly the articles of the given batch as done; articles that \
-        arrived after get_pending_articles stay open for the next run. Optionally pass the final \
-        digest text (Markdown) to archive it in oxwire. Idempotent: acknowledging the same batch \
-        again changes nothing and returns status \"already_acknowledged\"; an unknown or expired \
-        batch returns status \"unknown_batch\" (its articles stay open)."
+        description = "Final step of a digest run. Pass the structured digest: optional title \
+        (the two or three biggest stories) and intro, then sections – one per topic from \
+        get_topics – each with stories {headline, text: two to four plain sentences, article_ids: \
+        the ids of the articles the story is based on, most relevant first}. oxwire adds the \
+        pictures, source links and layout, archives the digest and publishes it in the web UI, \
+        the Atom feed and the reader feed \"oxwire Digest\". The response contains digest_url – \
+        give the user only a short note with this link. Also marks exactly the articles of the \
+        batch as done; articles that arrived after get_pending_articles stay open for the next \
+        run. An unusable digest is rejected without acknowledging anything. Idempotent: \
+        acknowledging the same batch again changes nothing and returns status \
+        \"already_acknowledged\"; an unknown or expired batch returns status \"unknown_batch\" \
+        (its articles stay open)."
     )]
     pub async fn ack_batch(
         &self,
         Parameters(p): Parameters<AckParams>,
     ) -> Result<Json<AckOutcome>, String> {
         self.digest
-            .ack_batch(&p.batch_id, p.digest_text.as_deref(), "mcp")
+            .ack_batch(&p.batch_id, p.digest.as_ref(), "mcp")
             .await
             .map(Json)
-            .map_err(internal)
+            .map_err(|e| match e.downcast_ref::<InvalidDigest>() {
+                Some(invalid) => invalid.0.clone(),
+                None => internal(e),
+            })
     }
 
     #[tool(

@@ -1,0 +1,7 @@
+{% if !intro.is_empty() %}<p><em>{{ intro }}</em></p>
+{% endif %}{% for s in sections %}<h2>{{ s.topic }}</h2>
+{% for i in s.items %}{% if let Some(img) = i.image %}<p><img src="{{ img }}" alt=""></p>
+{% endif %}<h3>{% if let Some(l) = i.link %}<a href="{{ l }}">{{ i.headline }}</a>{% else %}{{ i.headline }}{% endif %}</h3>
+{{ i.text_html|safe }}
+{% if !i.sources.is_empty() %}<p><small>→ {% for src in i.sources %}{% if !loop.first %} · {% endif %}{% if let Some(u) = src.url %}<a href="{{ u }}" title="{{ src.title }}">{{ src.feed }}</a>{% else %}{{ src.feed }}{% endif %}{% endfor %}</small></p>
+{% endif %}{% endfor %}{% endfor %}

@@ -1,0 +1,280 @@
+//! Structured digests: layout snapshot, digest feed for reader apps, web view.
+
+mod common;
+
+use axum::{
+    body::Body,
+    http::{Request, StatusCode},
+};
+use oxwire::{
+    app::AppState,
+    db,
+    digest::{
+        AckStatus, DigestService,
+        doc::{DigestInput, InvalidDigest, ItemInput, SectionInput},
+    },
+};
+use tokio_util::sync::CancellationToken;
+use tower::ServiceExt;
+
+fn item(headline: &str, ids: &[i64]) -> ItemInput {
+    ItemInput {
+        headline: headline.into(),
+        text: format!("Text zu {headline}."),
+        article_ids: ids.to_vec(),
+    }
+}
+
+fn section(topic: &str, items: Vec<ItemInput>) -> SectionInput {
+    SectionInput {
+        topic: topic.into(),
+        items,
+    }
+}
+
+async fn add_article(db: &db::Db, feed: i64, key: &str, image: Option<&str>) -> i64 {
+    let mut conn = db.acquire().await.unwrap();
+    db::articles::insert(
+        &mut conn,
+        feed,
+        &db::articles::NewArticle {
+            dedup_key: key.into(),
+            title: format!("Artikel {key}"),
+            summary: "Teaser".into(),
+            url: Some(format!("https://news.example/{key}")),
+            image_url: image.map(str::to_string),
+            ..Default::default()
+        },
+        db::articles::InitialStatus::Open,
+    )
+    .await
+    .unwrap();
+    sqlx::query_scalar("SELECT last_insert_rowid()")
+        .fetch_one(&mut *conn)
+        .await
+        .unwrap()
+}
+
+#[tokio::test]
+async fn digest_is_resolved_ordered_and_published() {
+    let t = common::setup().await;
+    let s = DigestService::new(t.db.clone(), t.cfg.clone());
+    db::topics::create(&t.db, "Politik", "", 1).await.unwrap();
+    db::topics::create(&t.db, "Wirtschaft", "", 0)
+        .await
+        .unwrap();
+    let feed = common::add_feed(&t.db, "https://news.example/feed").await;
+    let a = add_article(&t.db, feed, "a", Some("https://img.example/a.jpg")).await;
+    let b = add_article(&t.db, feed, "b", None).await;
+    let c = add_article(&t.db, feed, "c", Some("https://img.example/c.jpg")).await;
+    let batch = s.create_batch(None).await.unwrap();
+    assert_eq!(batch.batch_size, 3);
+
+    let input = DigestInput {
+        title: Some("  Große   Lage  ".into()),
+        intro: Some("Kurzer Überblick.".into()),
+        sections: vec![
+            section("Sonstiges", vec![item("Rest", &[c])]),
+            section("politik", vec![item("Wahl", &[b, a, 9999])]),
+            section("Kultur", vec![item("Kino", &[])]),
+            section("Wirtschaft", vec![item("Börse", &[a])]),
+            section("Politik", vec![item("", &[c]), item("", &[])]),
+        ],
+    };
+    let r = s
+        .ack_batch(batch.batch_id.as_deref().unwrap(), Some(&input), "mcp")
+        .await
+        .unwrap();
+    assert_eq!(r.status, AckStatus::Acknowledged);
+    assert_eq!(r.acked_now, 3);
+    assert_eq!(
+        r.digest_url.as_deref(),
+        Some("http://localhost:8080/digests/1")
+    );
+    assert!(
+        r.warnings.iter().any(|w| w.contains("9999")),
+        "{:?}",
+        r.warnings
+    );
+
+    let d = db::digests::get(&t.db, 1).await.unwrap().unwrap();
+    let doc = d.doc().unwrap();
+    assert_eq!(doc.title, "Große Lage");
+    let topics: Vec<&str> = doc.sections.iter().map(|s| s.topic.as_str()).collect();
+    assert_eq!(topics, ["Wirtschaft", "Politik", "Kultur", "Sonstiges"]);
+    // Sections with the same topic are merged; a missing headline is taken
+    // from the first source.
+    let politik = &doc.sections[1];
+    let heads: Vec<&str> = politik.items.iter().map(|i| i.headline.as_str()).collect();
+    assert_eq!(heads, ["Wahl", "Artikel c"]);
+    // Pictures: first source with an image that was not used before.
+    assert_eq!(
+        doc.sections[0].items[0].image.as_deref(),
+        Some("https://img.example/a.jpg")
+    );
+    assert_eq!(politik.items[0].image, None, "image of a already used");
+    assert_eq!(
+        politik.items[0]
+            .sources
+            .iter()
+            .map(|s| s.article_id)
+            .collect::<Vec<_>>(),
+        [b, a]
+    );
+    assert!(d.content.starts_with("# Große Lage"));
+
+    // Digest feed: one acknowledged, unread entry with the rendered HTML.
+    let digest_feed = db::feeds::overview_all(&t.db)
+        .await
+        .unwrap()
+        .into_iter()
+        .find(|o| o.feed.is_digest())
+        .expect("digest feed created");
+    assert_eq!(digest_feed.feed.display_name(), "oxwire Digest");
+    assert_eq!(digest_feed.unread_count, 1);
+    assert_eq!(digest_feed.open_count, 0);
+    let (title, url, html, image, ft): (String, String, String, Option<String>, Option<i64>) =
+        sqlx::query_as(
+            "SELECT title, url, content_html, image_url, fulltext_state FROM articles
+             WHERE feed_id = ?",
+        )
+        .bind(digest_feed.feed.id)
+        .fetch_one(&t.db)
+        .await
+        .unwrap();
+    assert_eq!(title, "Große Lage");
+    assert_eq!(url, "http://localhost:8080/digests/1");
+    assert!(html.contains("<h2>Wirtschaft</h2>"), "{html}");
+    assert!(html.contains("https://img.example/a.jpg"));
+    assert!(html.contains("href=\"https://news.example/b\""));
+    assert_eq!(image.as_deref(), Some("https://img.example/a.jpg"));
+    assert!(ft.is_some(), "never fetched for full text");
+
+    // Hidden from everything that deals with real feeds.
+    assert!(
+        db::feeds::list(&t.db)
+            .await
+            .unwrap()
+            .iter()
+            .all(|f| !f.is_digest())
+    );
+    assert!(
+        db::feeds::overview(&t.db)
+            .await
+            .unwrap()
+            .iter()
+            .all(|o| !o.feed.is_digest())
+    );
+    assert!(
+        db::feeds::due(&t.db, 60, i64::MAX / 4)
+            .await
+            .unwrap()
+            .iter()
+            .all(|f| !f.is_digest())
+    );
+    assert!(
+        db::articles::search(&t.db, "Wirtschaft", 0, 10)
+            .await
+            .unwrap()
+            .is_empty()
+    );
+    assert_eq!(s.create_batch(None).await.unwrap().batch_size, 0);
+
+    // A second digest goes into the same feed.
+    add_article(&t.db, feed, "d", None).await;
+    let b2 = s.create_batch(None).await.unwrap();
+    let id2 = b2.batch_id.unwrap();
+    s.ack_batch(&id2, Some(&common::digest("Politik", "Neu", &[])), "mcp")
+        .await
+        .unwrap();
+    let n: i64 = sqlx::query_scalar("SELECT count(*) FROM articles WHERE feed_id = ?")
+        .bind(digest_feed.feed.id)
+        .fetch_one(&t.db)
+        .await
+        .unwrap();
+    assert_eq!(n, 2);
+
+    // Deleting a digest also removes its feed entry.
+    db::digests::delete(&t.db, 1).await.unwrap();
+    let n: i64 = sqlx::query_scalar("SELECT count(*) FROM articles WHERE feed_id = ?")
+        .bind(digest_feed.feed.id)
+        .fetch_one(&t.db)
+        .await
+        .unwrap();
+    assert_eq!(n, 1);
+}
+
+#[tokio::test]
+async fn unusable_digest_acknowledges_nothing() {
+    let t = common::setup().await;
+    let s = DigestService::new(t.db.clone(), t.cfg.clone());
+    let feed = common::add_feed(&t.db, "https://news.example/feed").await;
+    common::add_articles(&t.db, feed, "x", 2).await;
+    let id = s.create_batch(None).await.unwrap().batch_id.unwrap();
+
+    for bad in [
+        DigestInput::default(),
+        DigestInput {
+            sections: vec![section("Politik", vec![item("  ", &[])])],
+            ..Default::default()
+        },
+    ] {
+        let e = s.ack_batch(&id, Some(&bad), "mcp").await.unwrap_err();
+        assert!(e.downcast_ref::<InvalidDigest>().is_some(), "{e:#}");
+    }
+    assert_eq!(s.count_pending().await.unwrap(), 2);
+    let r = s.ack_batch(&id, None, "mcp").await.unwrap();
+    assert_eq!(r.acked_now, 2);
+    assert!(r.digest_url.is_none());
+}
+
+#[tokio::test]
+async fn web_view_shows_cards_with_pictures() {
+    let t = common::setup().await;
+    let s = DigestService::new(t.db.clone(), t.cfg.clone());
+    let feed = common::add_feed(&t.db, "https://news.example/feed").await;
+    let a = add_article(&t.db, feed, "a", Some("https://img.example/a.jpg")).await;
+    let id = s.create_batch(None).await.unwrap().batch_id.unwrap();
+    let mut input = common::digest("Politik", "Schlagzeile <i>x</i>", &[a]);
+    input.title = Some("Der Tag".into());
+    s.ack_batch(&id, Some(&input), "mcp").await.unwrap();
+
+    let state = AppState::new(t.db.clone(), t.cfg.clone()).unwrap();
+    let app = oxwire::web::router(state, CancellationToken::new());
+    let get = |path: &str| {
+        Request::builder()
+            .uri(path)
+            .header("sec-fetch-site", "same-origin")
+            .body(Body::empty())
+            .unwrap()
+    };
+    let r = app.clone().oneshot(get("/digests/1")).await.unwrap();
+    assert_eq!(r.status(), StatusCode::OK);
+    let html = String::from_utf8(
+        axum::body::to_bytes(r.into_body(), 1 << 22)
+            .await
+            .unwrap()
+            .to_vec(),
+    )
+    .unwrap();
+    assert!(html.contains("<h1>Der Tag</h1>"));
+    assert!(html.contains("digest-card lead"));
+    assert!(html.contains("src=\"https://img.example/a.jpg\""));
+    assert!(html.contains(&format!("href=\"/articles/{a}\"")));
+    assert!(
+        html.contains("Schlagzeile &#60;i&#62;x&#60;/i&#62;")
+            || html.contains("Schlagzeile &lt;i&gt;")
+    );
+    assert!(html.contains("href=\"https://news.example/a\""));
+
+    let r = app.oneshot(get("/digests")).await.unwrap();
+    let html = String::from_utf8(
+        axum::body::to_bytes(r.into_body(), 1 << 22)
+            .await
+            .unwrap()
+            .to_vec(),
+    )
+    .unwrap();
+    assert!(html.contains("Der Tag"));
+    assert!(html.contains("https://img.example/a.jpg"));
+}

@@ -61,7 +61,11 @@ async fn ack_only_touches_batch_articles_even_if_new_ones_arrived() {
     let new_ids = common::add_articles(&t.db, feed, "new", 3).await;
 
     let r = s
-        .ack_batch(b.batch_id.as_deref().unwrap(), Some("# Digest"), "mcp")
+        .ack_batch(
+            b.batch_id.as_deref().unwrap(),
+            Some(&common::digest("Politik", "Digest", &[])),
+            "mcp",
+        )
         .await
         .unwrap();
     assert_eq!(r.status, AckStatus::Acknowledged);
@@ -103,7 +107,11 @@ async fn double_ack_is_idempotent() {
     // New articles must not be swallowed by a repeated ack.
     common::add_articles(&t.db, feed, "y", 2).await;
     let second = s
-        .ack_batch(&id, Some("Nachgereichter Digest"), "mcp")
+        .ack_batch(
+            &id,
+            Some(&common::digest("Politik", "Nachgereicht", &[])),
+            "mcp",
+        )
         .await
         .unwrap();
     assert_eq!(second.status, AckStatus::AlreadyAcknowledged);
@@ -115,7 +123,14 @@ async fn double_ack_is_idempotent() {
     );
     assert_eq!(second.acked_at, first.acked_at);
 
-    let third = s.ack_batch(&id, Some("Noch einer"), "mcp").await.unwrap();
+    let third = s
+        .ack_batch(
+            &id,
+            Some(&common::digest("Politik", "Noch einer", &[])),
+            "mcp",
+        )
+        .await
+        .unwrap();
     assert_eq!(third.status, AckStatus::AlreadyAcknowledged);
     let digests: i64 = sqlx::query_scalar("SELECT count(*) FROM digests")
         .fetch_one(&t.db)
@@ -131,7 +146,11 @@ async fn unknown_batch_is_a_clear_answer_not_an_error() {
     let feed = common::add_feed(&t.db, "https://a.example/feed").await;
     common::add_articles(&t.db, feed, "x", 2).await;
     let r = s
-        .ack_batch("b_doesnotexist", Some("text"), "mcp")
+        .ack_batch(
+            "b_doesnotexist",
+            Some(&common::digest("Politik", "text", &[])),
+            "mcp",
+        )
         .await
         .unwrap();
     assert_eq!(r.status, AckStatus::UnknownBatch);
@@ -256,8 +275,13 @@ impl provider::DigestProvider for FakeProvider {
         &self,
         _topics: &[db::topics::Topic],
         articles: &[PendingArticle],
-    ) -> anyhow::Result<String> {
-        Ok(format!("{} Artikel", articles.len()))
+    ) -> anyhow::Result<oxwire::digest::doc::DigestInput> {
+        let ids: Vec<i64> = articles.iter().map(|a| a.id).collect();
+        Ok(common::digest(
+            "Sonstiges",
+            &format!("{} Artikel", articles.len()),
+            &ids,
+        ))
     }
 }
 
@@ -277,7 +301,7 @@ async fn internal_provider_uses_same_batch_logic() {
         .await
         .unwrap();
     assert_eq!(src, "internal:fake");
-    assert_eq!(content, "2 Artikel");
+    assert!(content.contains("### 2 Artikel"), "{content}");
     assert!(
         provider::run_provider(&s, &FakeProvider)
             .await

@@ -235,7 +235,7 @@ struct FeedInfo {
 }
 
 async fn feeds_with_topics(db: &Db) -> anyhow::Result<Vec<FeedInfo>> {
-    Ok(db::feeds::overview(db)
+    Ok(db::feeds::overview_all(db)
         .await?
         .into_iter()
         .map(|o| FeedInfo {

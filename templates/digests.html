@@ -7,12 +7,13 @@
 <div class="card"><p class="muted">{{ t.no_digests }}</p></div>
 {% else %}
   {% for d in digests %}
-  <a class="card card-link" href="/digests/{{ d.id }}">
-    <div class="page-head mb-s">
-      <strong title="{{ d.when_abs }}">{{ d.when_abs }}</strong>
-      <span class="small muted">{{ d.when }} · {{ d.article_count }} {{ t.articles_lc }} · <span class="mono">{{ d.source }}</span></span>
+  <a class="card card-link digest-row" href="/digests/{{ d.id }}">
+    {% if let Some(img) = d.image %}<div class="thumb"><img src="{{ img }}" alt="" loading="lazy" referrerpolicy="no-referrer"></div>{% endif %}
+    <div class="digest-row-body">
+      <strong>{{ d.title }}</strong>
+      <div class="small muted">{{ d.when_abs }} · {{ d.when }} · {{ d.article_count }} {{ t.articles_lc }} · <span class="mono">{{ d.source }}</span></div>
+      <div class="muted digest-row-preview">{{ d.preview }}</div>
     </div>
-    <div class="muted">{{ d.preview }}</div>
   </a>
   {% endfor %}
   <div class="form-actions">

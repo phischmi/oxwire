@@ -4,13 +4,15 @@
 //!   batch. It never changes article status, so calling it repeatedly without
 //!   an ack consumes nothing.
 //! * [`DigestService::ack_batch`] marks exactly the articles of that batch as
-//!   acknowledged (idempotent) and optionally archives the digest text.
+//!   acknowledged (idempotent) and stores the structured digest (see [`doc`]):
+//!   in the archive and as an entry of the digest feed for reader apps.
 //! * [`DigestService::housekeeping`] auto-acks articles that stayed open too
 //!   long and prunes old data.
 //!
 //! The MCP tools are a thin layer over this service. A later internal LLM
 //! provider (see [`provider`]) uses the very same calls.
 
+pub mod doc;
 pub mod provider;
 
 /// SQL condition for "a digest run still has to cover this article" on
@@ -28,6 +30,7 @@ use schemars::JsonSchema;
 use serde::Serialize;
 use tracing::{info, warn};
 
+use self::doc::{DigestDoc, DigestInput};
 use crate::{
     config::Config,
     db::{self, Db, settings::Settings},
@@ -99,8 +102,15 @@ pub struct AckOutcome {
     pub already_acked: i64,
     /// When the batch was acknowledged (RFC 3339).
     pub acked_at: Option<String>,
-    /// Whether a digest text is archived for this batch.
+    /// Whether a digest is archived for this batch.
     pub digest_archived: bool,
+    /// Link to the finished digest in oxwire. Post this link in the chat
+    /// instead of repeating the digest.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub digest_url: Option<String>,
+    /// Notes about the digest input (ignored article ids, dropped stories).
+    #[serde(skip_serializing_if = "Vec::is_empty")]
+    pub warnings: Vec<String>,
     /// Open articles remaining after this call.
     pub still_pending: i64,
     /// Human-readable summary of what happened.
@@ -232,14 +242,27 @@ impl DigestService {
     }
 
     /// Acknowledge a batch. Idempotent; unknown ids are not an error.
+    ///
+    /// A digest is checked before anything changes: if it is unusable the
+    /// call fails with [`doc::InvalidDigest`] and the batch stays open.
     pub async fn ack_batch(
         &self,
         batch_id: &str,
-        digest_text: Option<&str>,
+        digest: Option<&DigestInput>,
         source: &str,
     ) -> Result<AckOutcome> {
         let batch_id = batch_id.trim();
-        let digest_text = digest_text.map(str::trim).filter(|t| !t.is_empty());
+        let (prepared, warnings) = match digest {
+            Some(input) => {
+                let topics = db::topics::list(&self.db).await?;
+                let built = doc::build(&self.db, input, &topics).await?;
+                (Some(Prepared::new(built.doc)?), built.warnings)
+            }
+            None => (None, Vec::new()),
+        };
+        let prepared = prepared.as_ref();
+        let base = self.cfg.base();
+        let url_of = |id: i64| format!("{base}/digests/{id}");
         let now = db::now();
         let mut tx = db::begin_write(&self.db).await?;
 
@@ -261,6 +284,8 @@ impl DigestService {
                 already_acked: 0,
                 acked_at: None,
                 digest_archived: false,
+                digest_url: None,
+                warnings,
                 still_pending,
                 message: format!(
                     "Batch '{batch_id}' ist unbekannt oder abgelaufen. Es wurde nichts quittiert; \
@@ -278,15 +303,17 @@ impl DigestService {
         // Already acknowledged: change nothing, except archiving a digest that
         // was not sent the first time.
         if let Some(acked_at) = batch.acked_at {
-            let mut digest_archived = batch.digest_id.is_some();
-            if !digest_archived && let Some(text) = digest_text {
-                let id = insert_digest(&mut tx, batch_id, source, members, text, now).await?;
+            let mut digest_id = batch.digest_id;
+            if digest_id.is_none()
+                && let Some(p) = prepared
+            {
+                let id = insert_digest(&mut tx, batch_id, source, members, p, now, &base).await?;
                 sqlx::query("UPDATE batches SET digest_id = ? WHERE id = ?")
                     .bind(id)
                     .bind(batch_id)
                     .execute(&mut *tx)
                     .await?;
-                digest_archived = true;
+                digest_id = Some(id);
             }
             tx.commit().await?;
             let still_pending = self.count_pending().await?;
@@ -296,7 +323,9 @@ impl DigestService {
                 acked_now: 0,
                 already_acked: members,
                 acked_at: Some(ts_rfc3339(acked_at)),
-                digest_archived,
+                digest_archived: digest_id.is_some(),
+                digest_url: digest_id.map(url_of),
+                warnings,
                 still_pending,
                 message: format!(
                     "Batch '{batch_id}' wurde bereits am {} quittiert ({} Artikel). Nichts geändert.",
@@ -333,8 +362,10 @@ impl DigestService {
             0
         };
 
-        let digest_id = match digest_text {
-            Some(text) => Some(insert_digest(&mut tx, batch_id, source, members, text, now).await?),
+        let digest_id = match prepared {
+            Some(p) => {
+                Some(insert_digest(&mut tx, batch_id, source, members, p, now, &base).await?)
+            }
             None => None,
         };
         sqlx::query("UPDATE batches SET acked_at = ?, acked_count = ?, digest_id = ? WHERE id = ?")
@@ -356,15 +387,27 @@ impl DigestService {
             already_acked,
             acked_at: Some(ts_rfc3339(now)),
             digest_archived: digest_id.is_some(),
+            digest_url: digest_id.map(url_of),
+            warnings,
             still_pending,
-            message: if still_pending > 0 {
-                format!(
-                    "{acked_now} Artikel quittiert. {still_pending} Artikel sind noch offen \
-                     (neu eingetroffen oder nicht im Batch) und kommen beim nächsten Lauf."
-                )
-            } else {
-                format!("{acked_now} Artikel quittiert. Keine offenen Artikel mehr.")
-            },
+            message: format!(
+                "{acked_now} Artikel quittiert.{}{}",
+                match digest_id {
+                    Some(id) => format!(
+                        " Digest gespeichert: {} – im Chat nur kurz mit diesem Link darauf hinweisen.",
+                        url_of(id)
+                    ),
+                    None => String::new(),
+                },
+                if still_pending > 0 {
+                    format!(
+                        " {still_pending} Artikel sind noch offen (neu eingetroffen oder nicht \
+                         im Batch) und kommen beim nächsten Lauf."
+                    )
+                } else {
+                    " Keine offenen Artikel mehr.".to_string()
+                }
+            ),
         })
     }
 
@@ -501,23 +544,115 @@ pub struct Status {
     pub last_pending_call: Option<i64>,
 }
 
+/// A checked digest, rendered for storage.
+struct Prepared {
+    doc: DigestDoc,
+    structure: String,
+    markdown: String,
+    feed_html: String,
+}
+
+impl Prepared {
+    fn new(doc: DigestDoc) -> Result<Self> {
+        Ok(Self {
+            structure: serde_json::to_string(&doc)?,
+            markdown: doc.to_markdown(),
+            feed_html: doc::feed_html(&doc),
+            doc,
+        })
+    }
+}
+
+/// Title of a digest: the assistant's headline or "Digest vom …".
+pub fn digest_title(doc: Option<&DigestDoc>, lang: crate::web::i18n::Lang, ts: i64) -> String {
+    match doc.map(|d| d.title.as_str()).filter(|t| !t.is_empty()) {
+        Some(t) => t.to_string(),
+        None => match lang {
+            crate::web::i18n::Lang::De => format!("Digest vom {}", lang.datetime(ts)),
+            crate::web::i18n::Lang::En => format!("Digest of {}", lang.datetime(ts)),
+        },
+    }
+}
+
+/// `dedup_key` of a digest's entry in the digest feed.
+pub fn feed_key(digest_id: i64) -> String {
+    format!("digest:{digest_id}")
+}
+
 async fn insert_digest(
     tx: &mut sqlx::SqliteConnection,
     batch_id: &str,
     source: &str,
     count: i64,
-    text: &str,
+    p: &Prepared,
     now: i64,
+    base: &str,
 ) -> Result<i64> {
-    Ok(sqlx::query(
-        "INSERT INTO digests (created_at, batch_id, source, article_count, content) VALUES (?, ?, ?, ?, ?)",
+    let id = sqlx::query(
+        "INSERT INTO digests (created_at, batch_id, source, article_count, content, structure)
+         VALUES (?, ?, ?, ?, ?, ?)",
     )
     .bind(now)
     .bind(batch_id)
     .bind(source)
     .bind(count)
-    .bind(text)
+    .bind(&p.markdown)
+    .bind(&p.structure)
     .execute(&mut *tx)
     .await?
-    .last_insert_rowid())
+    .last_insert_rowid();
+    publish_to_feed(tx, id, p, now, base).await?;
+    Ok(id)
+}
+
+/// Add the digest as an entry of oxwire's own digest feed, so reader apps
+/// (Google Reader API) show it next to the other feeds. The entry is
+/// acknowledged right away – it never ends up in a digest itself.
+async fn publish_to_feed(
+    tx: &mut sqlx::SqliteConnection,
+    digest_id: i64,
+    p: &Prepared,
+    now: i64,
+    base: &str,
+) -> Result<()> {
+    sqlx::query(
+        "INSERT INTO feeds (url, title, site_url, kind, full_text, created_at)
+         VALUES (?, 'oxwire Digest', ?, ?, 0, ?) ON CONFLICT (url) DO NOTHING",
+    )
+    .bind(db::feeds::DIGEST_FEED_URL)
+    .bind(format!("{base}/digests"))
+    .bind(db::feeds::KIND_DIGEST)
+    .bind(now)
+    .execute(&mut *tx)
+    .await?;
+    let feed_id: i64 = sqlx::query_scalar("SELECT id FROM feeds WHERE url = ?")
+        .bind(db::feeds::DIGEST_FEED_URL)
+        .fetch_one(&mut *tx)
+        .await?;
+    let key = feed_key(digest_id);
+    sqlx::query(
+        "INSERT INTO articles (feed_id, dedup_key, guid, url, title, summary, published_at,
+                               first_seen_at, status, acked_at, ack_reason, content_html,
+                               image_url, fulltext_state)
+         VALUES (?1, ?2, ?2, ?3, ?4, ?5, ?6, ?6, 'acked', ?6, 'manual', ?7, ?8, ?9)
+         ON CONFLICT (feed_id, dedup_key) DO NOTHING",
+    )
+    .bind(feed_id)
+    .bind(&key)
+    .bind(format!("{base}/digests/{digest_id}"))
+    .bind(digest_title(Some(&p.doc), Default::default(), now))
+    .bind(p.doc.preview(400))
+    .bind(now)
+    .bind(&p.feed_html)
+    .bind(p.doc.first_image())
+    .bind(crate::fulltext::STATE_KEPT)
+    .execute(&mut *tx)
+    .await?;
+    sqlx::query("UPDATE feeds SET last_success_at = ?, last_fetched_at = ? WHERE id = ?")
+        .bind(now)
+        .bind(now)
+        .bind(feed_id)
+        .execute(&mut *tx)
+        .await?;
+    Ok(())
 }

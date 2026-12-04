@@ -230,7 +230,8 @@ pub async fn apply_existing(db: &Db, rules: &Rules) -> Result<usize> {
     }
     let rows: Vec<OpenRow> = sqlx::query_as(
         "SELECT id, feed_id, title, summary, url FROM articles
-         WHERE filtered_by IS NULL AND (status = 'open' OR read_at IS NULL)",
+         WHERE filtered_by IS NULL AND (status = 'open' OR read_at IS NULL)
+           AND feed_id IN (SELECT id FROM feeds WHERE kind = 'rss')",
     )
     .fetch_all(db)
     .await?;

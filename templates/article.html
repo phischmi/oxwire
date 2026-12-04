@@ -15,7 +15,7 @@
     <span title="{{ a.when_abs }}">{{ a.when_abs }}</span>
     {% if let Some(au) = author %} · {{ au }}{% endif %}
     {% if full_article %} · <span class="badge" title="{{ t.full_article_loaded }}">{{ t.full_article_badge }}</span>{% endif %}
-    {% if a.status == "open" %} · <span class="badge accent" title="{{ t.badge_open_hint }}">{{ t.badge_open }}</span>{% else if !a.reason.is_empty() %} · <span class="badge" title="{{ t.badge_acked_hint }}">{{ a.reason }}</span>{% endif %}
+    {% if is_digest %}{% else if a.status == "open" %} · <span class="badge accent" title="{{ t.badge_open_hint }}">{{ t.badge_open }}</span>{% else if !a.reason.is_empty() %} · <span class="badge" title="{{ t.badge_acked_hint }}">{{ a.reason }}</span>{% endif %}
   </div>
   <h1 class="reader-title">{% if let Some(u) = a.url %}<a href="{{ u }}" target="_blank" rel="noopener noreferrer">{{ a.title }}</a>{% else %}{{ a.title }}{% endif %}</h1>
   {% if show_hero %}{% if let Some(img) = a.image %}<img class="hero" src="{{ img }}" alt="" referrerpolicy="no-referrer">{% endif %}{% endif %}
@@ -24,7 +24,7 @@
   </div>
   <div class="form-actions mt">
     {% if let Some(u) = a.url %}<a class="btn primary" href="{{ u }}" target="_blank" rel="noopener noreferrer" data-kb="original">{{ t.open_original }} ↗</a>{% endif %}
-    {% if !full_article %}{% if a.url.is_some() %}
+    {% if !full_article && !is_digest %}{% if a.url.is_some() %}
     <form method="post" action="/articles/{{ a.id }}/fulltext" class="inline">
       <button type="submit" data-kb="fulltext">⤓ {{ t.load_full_article }}</button>
     </form>

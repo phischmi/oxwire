@@ -18,6 +18,10 @@ use super::{
 use crate::{
     app::AppState,
     db::{self, articles::ArticleRow, feeds::FeedOverview, topics::Topic},
+    digest::{
+        digest_title,
+        doc::{RenderSection, render_sections},
+    },
     error::{AppError, AppResult},
     opml,
     util::{ct_eq, random_token},
@@ -309,13 +313,7 @@ async fn dashboard(
         .await?
         .into_iter()
         .next()
-        .map(|d| {
-            (
-                d.id,
-                lang.ago(d.created_at, now),
-                views::preview(&d.content, 280),
-            )
-        });
+        .map(|d| (d.id, lang.ago(d.created_at, now), d.preview(280)));
     let iv = settings.poll_interval_min;
     let feeds_sub = match (lang, failing.len()) {
         (Lang::De, 0) => format!("alle ohne Fehler · alle {iv} Min."),
@@ -1344,6 +1342,8 @@ struct ArticlePage {
     author: Option<String>,
     content: Option<String>,
     full_article: bool,
+    /// Entry of oxwire's own digest feed: no full text, no ack badge.
+    is_digest: bool,
     show_hero: bool,
     back: String,
     newer: Option<i64>,
@@ -1369,6 +1369,9 @@ async fn article_page(
     let content = db::articles::content_html(&s.db, id).await?;
     let full_article =
         db::articles::fulltext_state(&s.db, id).await? == Some(crate::fulltext::STATE_FULL);
+    let is_digest = db::feeds::get(&s.db, row.feed_id)
+        .await?
+        .is_some_and(|f| f.is_digest());
     let (newer, older) = db::articles::neighbours(&s.db, &row).await?;
     let next_unread = db::articles::next_unread(&s.db, &row).await?;
     let author = row.author.clone();
@@ -1388,6 +1391,7 @@ async fn article_page(
         author,
         content,
         full_article,
+        is_digest,
         show_hero,
         back,
         newer,
@@ -1523,6 +1527,8 @@ async fn articles_mark_all_read(
 
 pub struct DigestVm {
     pub id: i64,
+    pub title: String,
+    pub image: Option<String>,
     pub when: String,
     pub when_abs: String,
     pub source: String,
@@ -1565,13 +1571,20 @@ async fn digests_page(
     let digests = db::digests::list(&s.db, DIGESTS_PER_PAGE, (page - 1) * DIGESTS_PER_PAGE)
         .await?
         .into_iter()
-        .map(|d| DigestVm {
-            id: d.id,
-            when: lang.ago(d.created_at, now),
-            when_abs: lang.datetime(d.created_at),
-            source: d.source,
-            article_count: d.article_count,
-            preview: views::preview(&d.content, 240),
+        .map(|d| {
+            let doc = d.doc();
+            DigestVm {
+                id: d.id,
+                title: digest_title(doc.as_ref(), lang, d.created_at),
+                image: doc
+                    .as_ref()
+                    .and_then(|x| x.first_image().map(str::to_string)),
+                when: lang.ago(d.created_at, now),
+                when_abs: lang.datetime(d.created_at),
+                preview: d.preview(240),
+                source: d.source,
+                article_count: d.article_count,
+            }
         })
         .collect();
     render(&DigestsPage {
@@ -1596,14 +1609,10 @@ struct DigestPage {
     nav: &'static str,
     d: DigestVm,
     batch_id: String,
+    /// Old Markdown digest, rendered.
     html: String,
-}
-
-fn digest_title(lang: Lang, ts: i64) -> String {
-    match lang {
-        Lang::De => format!("Digest vom {}", lang.datetime(ts)),
-        Lang::En => format!("Digest of {}", lang.datetime(ts)),
-    }
+    intro: String,
+    sections: Vec<RenderSection>,
 }
 
 async fn digest_page(
@@ -1615,15 +1624,37 @@ async fn digest_page(
         .await?
         .ok_or(AppError::NotFound)?;
     let now = db::now();
+    let doc = d.doc();
+    let (html, intro, sections) = match &doc {
+        Some(doc) => {
+            let ids: Vec<i64> = doc
+                .sections
+                .iter()
+                .flat_map(|s| &s.items)
+                .flat_map(|i| i.sources.iter().map(|s| s.article_id))
+                .collect();
+            let existing = db::articles::existing_ids(&s.db, &ids).await?;
+            (
+                String::new(),
+                doc.intro.clone(),
+                render_sections(doc, &existing, true),
+            )
+        }
+        None => (views::markdown(&d.content), String::new(), Vec::new()),
+    };
     render(&DigestPage {
         t: lang.t(),
         lang,
-        title: digest_title(lang, d.created_at),
+        title: digest_title(doc.as_ref(), lang, d.created_at),
         nav: "digests",
-        html: views::markdown(&d.content),
+        html,
+        intro,
+        sections,
         batch_id: d.batch_id.clone().unwrap_or_default(),
         d: DigestVm {
             id: d.id,
+            title: String::new(),
+            image: None,
             when: lang.ago(d.created_at, now),
             when_abs: lang.datetime(d.created_at),
             source: d.source,
@@ -2033,16 +2064,20 @@ pub async fn digest_atom(
          <link rel=\"alternate\" href=\"{base}/digests\"/>\n<generator>oxwire</generator>\n"
     );
     for d in digests {
+        let doc = d.doc();
         let ts = crate::util::ts_rfc3339(d.created_at);
         out.push_str(&format!(
             "<entry>\n<title>{}</title>\n<id>{base}/digests/{}</id>\n\
              <link rel=\"alternate\" href=\"{base}/digests/{}\"/>\n<updated>{ts}</updated>\n\
              <published>{ts}</published>\n<summary>{}</summary>\n<content type=\"html\">{}</content>\n</entry>\n",
-            xml_esc(&digest_title(lang, d.created_at)),
+            xml_esc(&digest_title(doc.as_ref(), lang, d.created_at)),
             d.id,
             d.id,
-            xml_esc(&views::preview(&d.content, 300)),
-            xml_esc(&views::markdown(&d.content)),
+            xml_esc(&d.preview(300)),
+            xml_esc(&match &doc {
+                Some(doc) => crate::digest::doc::feed_html(doc),
+                None => views::markdown(&d.content),
+            }),
         ));
     }
     out.push_str("</feed>\n");

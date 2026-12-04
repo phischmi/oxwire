@@ -147,6 +147,19 @@ pub async fn list(db: &Db, f: &ListFilter) -> Result<Vec<ArticleRow>> {
     .await?)
 }
 
+/// Which of these article ids still exist.
+pub async fn existing_ids(db: &Db, ids: &[i64]) -> Result<std::collections::HashSet<i64>> {
+    if ids.is_empty() {
+        return Ok(Default::default());
+    }
+    let rows: Vec<i64> =
+        sqlx::query_scalar("SELECT id FROM articles WHERE id IN (SELECT value FROM json_each(?))")
+            .bind(serde_json::to_string(ids)?)
+            .fetch_all(db)
+            .await?;
+    Ok(rows.into_iter().collect())
+}
+
 pub async fn get(db: &Db, id: i64) -> Result<Option<ArticleRow>> {
     Ok(sqlx::query_as::<_, ArticleRow>(concat!(
         "SELECT ",
@@ -333,7 +346,7 @@ pub async fn search(db: &Db, query: &str, since: i64, limit: i64) -> Result<Vec<
          FROM articles_fts
          JOIN articles a ON a.id = articles_fts.rowid
          JOIN feeds f ON f.id = a.feed_id
-         WHERE articles_fts MATCH ?1
+         WHERE articles_fts MATCH ?1 AND f.kind = 'rss'
            AND coalesce(a.published_at, a.first_seen_at) >= ?2
          ORDER BY bm25(articles_fts, 3.0, 1.0), a.first_seen_at DESC
          LIMIT ?3",

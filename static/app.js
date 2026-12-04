@@ -201,3 +201,12 @@
     if (li) li.classList.add("kb-focus");
   });
 })();
+
+// Digest pictures are loaded from the publishers' sites: drop a picture
+// that fails instead of leaving an empty frame.
+document.addEventListener("error", function (e) {
+  var img = e.target;
+  if (!img || img.tagName !== "IMG") return;
+  var frame = img.closest(".digest-media, .digest-row .thumb");
+  if (frame) frame.remove();
+}, true);
