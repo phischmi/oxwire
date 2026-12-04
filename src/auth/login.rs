@@ -12,7 +12,7 @@ use std::{
 use anyhow::{Result, anyhow};
 use argon2::{
     Argon2,
-    password_hash::{PasswordHash, PasswordHasher, PasswordVerifier, SaltString},
+    password_hash::{PasswordHasher, PasswordVerifier},
 };
 use askama::Template;
 use axum::{
@@ -123,17 +123,17 @@ fn new_setup_code() -> String {
 fn hash_sync(pw: &str) -> Result<String> {
     let mut salt = [0u8; 16];
     rand::fill(&mut salt[..]);
-    let salt = SaltString::encode_b64(&salt).map_err(|e| anyhow!("salt: {e}"))?;
     Ok(Argon2::default()
-        .hash_password(pw.as_bytes(), &salt)
+        .hash_password_with_salt(pw.as_bytes(), &salt)
         .map_err(|e| anyhow!("hashing password: {e}"))?
         .to_string())
 }
 
+/// Checks against a PHC string; its parameters (not the defaults) apply.
 fn verify_sync(pw: &str, phc: &str) -> bool {
-    PasswordHash::new(phc)
-        .ok()
-        .is_some_and(|h| Argon2::default().verify_password(pw.as_bytes(), &h).is_ok())
+    Argon2::default()
+        .verify_password(pw.as_bytes(), phc)
+        .is_ok()
 }
 
 pub async fn password_is_set(db: &db::Db) -> Result<bool> {
@@ -564,6 +564,20 @@ mod tests {
         assert!(verify_sync("correct horse battery", &h));
         assert!(!verify_sync("correct horse batterie", &h));
         assert!(!verify_sync("x", "not a hash"));
+    }
+
+    #[test]
+    fn hashes_from_older_versions_still_verify() {
+        // Written by oxwire 0.3.0 (argon2 0.5): passwords set back then keep working.
+        let old = "$argon2id$v=19$m=19456,t=2,p=1$dpmSttlln0AmGNHRCEVVUg$rWMRR4wSmXOb8GHmTiYUOnbNi93ExGkIjGQqgwYzksQ";
+        assert!(verify_sync("legacy password 0.5", old));
+        assert!(!verify_sync("legacy password 0.6", old));
+        // Same format and parameters as before.
+        assert!(
+            hash_sync("x")
+                .unwrap()
+                .starts_with("$argon2id$v=19$m=19456,t=2,p=1$")
+        );
     }
 
     #[test]
