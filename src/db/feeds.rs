@@ -19,6 +19,8 @@ pub struct Feed {
     pub error_count: i64,
     pub last_error: Option<String>,
     pub created_at: i64,
+    /// Full-article override: None = global setting, 0 = off, 1 = on.
+    pub full_text: Option<i64>,
 }
 
 impl Feed {
@@ -50,7 +52,7 @@ pub struct FeedOverview {
 macro_rules! cols {
     () => {
         "f.id, f.url, f.title, f.custom_title, f.site_url, f.default_topic_id, f.enabled, \
-     f.etag, f.last_modified, f.last_fetched_at, f.last_success_at, f.error_count, f.last_error, f.created_at"
+     f.etag, f.last_modified, f.last_fetched_at, f.last_success_at, f.error_count, f.last_error, f.created_at, f.full_text"
     };
 }
 
@@ -155,6 +157,15 @@ pub async fn update(
     .bind(id)
     .execute(db)
     .await?;
+    Ok(())
+}
+
+pub async fn set_full_text(db: &Db, id: i64, value: Option<i64>) -> Result<()> {
+    sqlx::query("UPDATE feeds SET full_text = ? WHERE id = ?")
+        .bind(value.map(|v| v.clamp(0, 1)))
+        .bind(id)
+        .execute(db)
+        .await?;
     Ok(())
 }
 

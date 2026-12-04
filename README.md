@@ -143,6 +143,22 @@ Reader-Apps bleibt dann nur übrig, was noch nicht im Digest war. Auch das ist a
 quittierte Artikel bleiben in jedem Fall ungelesen. Gemerkte Artikel werden von der Aufbewahrungsfrist
 nicht gelöscht.
 
+**Vollständige Artikel:** Viele Feeds liefern nur eine Vorschau. Mit *Einstellungen → Abruf & Digest →
+Vollständige Artikel laden* (oder `OXWIRE_FULL_TEXT=true`) ruft oxwire bei neuen Artikeln die Artikelseite ab
+und übernimmt den eigentlichen Text mit dem Readability-Verfahren, wie die Leseansicht in Firefox. Der Text
+erscheint in der Leseansicht und in Reader-Apps. Pro Feed lässt sich das unter *Feeds → Feed bearbeiten*
+abweichend auf *An* oder *Aus* stellen. Einzelheiten:
+- Feeds, die schon den ganzen Text mitliefern, werden nicht zusätzlich abgerufen.
+- Verarbeitet werden nur Artikel der letzten 3 Tage, höchstens 40 pro Minute. Ein neu importierter Feed
+  löst also keine Abrufwelle aus.
+- Bei Bezahlschranken, Cookie-Bannern, Videoseiten oder Seiten, die nur per JavaScript laden, bleibt die
+  Vorschau. oxwire prüft dazu, ob der extrahierte Text länger ist und zum Titel des Artikels passt.
+  Manche Seiten sperren automatische Abrufe ganz (z. B. zeit.de).
+- In der Leseansicht holt **Vollständigen Artikel laden** den Text auch für einzelne Artikel nach, unabhängig
+  von der Einstellung.
+- Liefert ein Feed gar keine Vorschau, übernimmt der Artikel eine aus dem Text. So hat auch der Digest etwas
+  zum Arbeiten. Ansonsten bekommt die KI weiter die kurze Vorschau aus dem Feed.
+
 **Reader-Apps:** oxwire spricht die Google-Reader-API im Dialekt von FreshRSS/Miniflux. Apps wie
 **Capy Reader**, Reeder, NetNewsWire, FeedMe oder ReadYou nutzen oxwire dann als Sync-Server: Feeds,
 Artikel, Gelesen- und Gemerkt-Status laufen in beide Richtungen; Feeds lassen sich auch in der App
@@ -191,6 +207,8 @@ Was du in der UI unter *Einstellungen* änderst, wird in der DB gespeichert und 
 | ✎ `OXWIRE_STALE_ACK_HOURS` | `10` | Ab wann das Dashboard vor fehlender Quittierung warnt |
 | ✎ `OXWIRE_DIGEST_SKIP_READ` | `true` | Gelesene Artikel (UI oder Reader-App) nicht an die KI geben |
 | ✎ `OXWIRE_DIGEST_MARKS_READ` | `true` | Artikel eines quittierten Digests als gelesen markieren |
+| ✎ `OXWIRE_FULL_TEXT` | `false` | Bei Feeds mit Vorschau den vollständigen Artikel von der Webseite laden |
+| `OXWIRE_FULL_TEXT_ALLOW_PRIVATE` | `false` | Volltext auch von Adressen im lokalen Netz laden (nur für eigene, interne Seiten) |
 | `OXWIRE_FEED_TIMEOUT_SECS` | `20` | HTTP-Timeout pro Feed |
 | `OXWIRE_FETCH_CONCURRENCY` | `4` | Parallele Feed-Abrufe |
 | `OXWIRE_MCP_TOKEN` | – | Optionales statisches Bearer-Token für `/mcp` (≥ 32 Zeichen) |
@@ -312,6 +330,9 @@ sind ausdrücklich unerwünscht. oxwire bringt deshalb einen minimalen **OAuth-2
 - Reader-API: Das Passwort wird von oxwire erzeugt (144 Bit) und nur als Hash gespeichert, ebenso die
   Sitzungstokens der Apps. Ein neues Passwort oder *Deaktivieren* meldet alle Apps sofort ab. Die API kann
   Feeds und Gelesen-Status ändern, aber keine Themen, Einstellungen, Digests oder OAuth-Clients.
+- Vollständige Artikel: Die Links stammen aus fremden Feeds. oxwire ruft deshalb keine Adressen im lokalen Netz
+  ab (private, Loopback- und Link-Local-Adressen, auch nach Weiterleitungen oder per DNS). Seiten sind auf
+  5 MB begrenzt, das Ergebnis wird wie Feed-HTML bereinigt.
 - Vorschaubilder und Bilder im Artikeltext lädt der Browser direkt von den Nachrichtenseiten
   (`referrerpolicy=no-referrer`); die CSP erlaubt dafür `img-src https:`.
 
@@ -337,6 +358,7 @@ Tests:
 - `tests/opml.rs`: OPML-Import (verschachtelte Ordner, Kategorien, Duplikate, ungültige URLs) und Export-Roundtrip
 - `tests/poller.rs`: Abruf gegen einen lokalen Mock-Server (ETag/304, Dedup, Fehlerzähler, Backoff), Volltextsuche
 - `tests/ui.rs`: Alle Seiten, Escaping, CSRF, htmx-Verhalten, Settings, Atom-Feed, Sprachwahl, Lesen/Markieren
+- `tests/fulltext.rs`: Vollständige Artikel gegen eine Mock-Seite (Schalter und Feed-Einstellung, Bezahlschranke, Fehler, kein Abruf ins lokale Netz, Knopf in der Leseansicht)
 - `tests/greader.rs`: Google-Reader-API wie bei einem App-Sync (Login, Abos, Zähler, IDs mit Paging, Inhalte, Gelesen/Gemerkt, Ordner, Abos verwalten)
 
 ---
@@ -349,6 +371,7 @@ src/
 ├── config.rs        Env-Variablen
 ├── db/              SQL-Zugriff (feeds, articles + FTS5, topics, digests, settings, oauth)
 ├── poller/          Scheduler-Loop, HTTP (ETag/Last-Modified/Limits), Parsing + Dedup
+├── fulltext.rs      Vollständige Artikel: Seitenabruf (ohne lokales Netz) + Readability
 ├── digest/          DigestService (Batch/Ack/Auto-Ack/Housekeeping), provider.rs
 ├── mcp.rs           rmcp-Server mit den vier Tools (zustandslos)
 ├── auth/            Bearer-Middleware, OAuth-Server

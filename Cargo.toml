@@ -1,6 +1,6 @@
 [package]
 name = "oxwire"
-version = "0.1.0"
+version = "0.2.0"
 edition = "2024"
 description = "Self-hosted RSS aggregator with an MCP interface for AI-written digests"
 publish = false
@@ -34,6 +34,8 @@ tracing = "0.1"
 tracing-subscriber = { version = "0.3", features = ["env-filter", "json"] }
 url = "2"
 ammonia = "4"
+dom_smoothie = "0.20"
+encoding_rs = "0.8"
 
 [dev-dependencies]
 tempfile = "3"
