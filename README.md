@@ -4,6 +4,10 @@
 
 A self-hosted RSS/Atom aggregator that lets an AI assistant write your news digest.
 
+**Written in Rust and super lightweight:** one static binary with SQLite inside, about 20 MB of RAM and a
+container image of about 5 MB (compressed). There is no database server, no runtime and no JavaScript
+build. Images for amd64 and arm64 run comfortably on a NAS, a small home server or a Raspberry Pi.
+
 oxwire collects articles from your feeds and offers them to an assistant such as Claude through an
 MCP server. In scheduled runs, the assistant sorts new articles into your topics, merges reports about
 the same story and sends back a structured digest. oxwire lays it out as cards with pictures and sources
@@ -19,9 +23,7 @@ and publishes it in its web UI, as an Atom feed and as a feed in your reader app
   in between waits for the next run.
 - **Read it yourself:** a web UI with keyboard shortcuts, or any reader app that speaks the Google Reader
   API (Capy Reader, Reeder, NetNewsWire, …). Full text for teaser-only feeds, keyword filters, feed
-  discovery from a website address, OPML import/export.
-- **Small:** one static Rust binary with SQLite, a ~5 MB container image, no JavaScript build. UI in
-  English and German.
+  discovery from a website address, OPML import/export. UI in English and German.
 
 <table>
   <tr>
