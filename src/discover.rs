@@ -151,6 +151,32 @@ pub fn feed_links(html: &str, base: &Url) -> Vec<Found> {
     out
 }
 
+/// Keep only links that really serve a feed we can read (in page order) and
+/// fill in missing titles from the feed itself.
+async fn check_all(client: &reqwest::Client, links: Vec<Found>) -> Vec<Found> {
+    let mut set = tokio::task::JoinSet::new();
+    for (i, f) in links.into_iter().take(8).enumerate() {
+        let client = client.clone();
+        set.spawn(async move {
+            let Ok(url) = Url::parse(&f.url) else {
+                return None;
+            };
+            let p = get(&client, &url).await.ok()?;
+            let title = as_feed(&p.body, &p.final_url)?;
+            Some((
+                i,
+                Found {
+                    url: f.url,
+                    title: f.title.or(title),
+                },
+            ))
+        });
+    }
+    let mut ok: Vec<(usize, Found)> = set.join_all().await.into_iter().flatten().collect();
+    ok.sort_by_key(|(i, _)| *i);
+    ok.into_iter().map(|(_, f)| f).collect()
+}
+
 /// Look for feeds at `url`. `Err` means the address could not be fetched at
 /// all; `Ok(vec![])` means it was reachable but has no feed.
 pub async fn discover(client: &reqwest::Client, url: &Url) -> Result<Vec<Found>> {
@@ -165,6 +191,7 @@ pub async fn discover(client: &reqwest::Client, url: &Url) -> Result<Vec<Found>>
     }
     let html = String::from_utf8_lossy(&page.body);
     let links = feed_links(&html, &page.final_url);
+    let links = check_all(client, links).await;
     if !links.is_empty() {
         return Ok(links);
     }

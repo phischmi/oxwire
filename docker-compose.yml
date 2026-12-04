@@ -2,8 +2,11 @@
 #
 # Voraussetzungen:
 #   - externes Docker-Netzwerk, in dem Traefik hängt (hier: "proxy")
-#   - Middlewares "crowdsec" und "dashboard-auth" existieren bereits.
+#   - Middleware "crowdsec" existiert bereits.
 #     Das Suffix (@file / @docker) an deinen Provider anpassen!
+#   - Die Weboberfläche hat eine eigene Anmeldung (Einrichtungscode beim ersten Start im Log:
+#     docker compose logs oxwire | grep setup). Wer lieber Basic-Auth am Proxy nutzt:
+#     OXWIRE_UI_AUTH=proxy setzen und die Middleware an den Router oxwire-ui hängen.
 #   - .env mit OXWIRE_HOST (siehe .env.example)
 
 services:
@@ -33,11 +36,11 @@ services:
       - traefik.docker.network=proxy
       - traefik.http.services.oxwire.loadbalancer.server.port=8080
 
-      # 1) Web-UI inkl. OAuth-Freigabeseite (/oauth/authorize): CrowdSec + Basic-Auth
+      # 1) Web-UI inkl. OAuth-Freigabeseite (/oauth/authorize): Anmeldung über oxwire
       - traefik.http.routers.oxwire-ui.rule=Host(`${OXWIRE_HOST}`)
       - traefik.http.routers.oxwire-ui.entrypoints=websecure
       - traefik.http.routers.oxwire-ui.tls=true
-      - traefik.http.routers.oxwire-ui.middlewares=crowdsec@file,dashboard-auth@file
+      - traefik.http.routers.oxwire-ui.middlewares=crowdsec@file
       - traefik.http.routers.oxwire-ui.service=oxwire
       - traefik.http.routers.oxwire-ui.priority=10
 

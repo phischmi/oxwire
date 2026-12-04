@@ -83,8 +83,13 @@ fn redirect_msg(path: &str, kind: &str, msg: &str) -> Response {
     let q: String = url::form_urlencoded::Serializer::new(String::new())
         .append_pair(kind, msg)
         .finish();
+    // The query goes before a #fragment, else the browser drops it.
+    let (path, frag) = match path.split_once('#') {
+        Some((p, f)) => (p, format!("#{f}")),
+        None => (path, String::new()),
+    };
     let sep = if path.contains('?') { '&' } else { '?' };
-    Redirect::to(&format!("{path}{sep}{q}")).into_response()
+    Redirect::to(&format!("{path}{sep}{q}{frag}")).into_response()
 }
 
 /// Local path to return to: explicit form value, else the Referer, else `fallback`.

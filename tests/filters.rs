@@ -96,6 +96,10 @@ async fn rule_filters_existing_and_new_articles() {
     assert_eq!(r.status(), StatusCode::SEE_OTHER);
     let loc = r.headers()[header::LOCATION].to_str().unwrap().to_string();
     assert!(loc.contains("1+vorhandene"), "{loc}");
+    assert!(
+        loc.starts_with("/feeds?ok=") && loc.ends_with("#filters"),
+        "{loc}"
+    );
 
     let s = states(&t).await;
     let rule = s[0].filtered_by.expect("first article filtered");

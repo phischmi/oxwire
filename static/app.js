@@ -34,7 +34,7 @@
     [de ? "Überall" : "Everywhere", [
       ["g h", de ? "Übersicht" : "Dashboard"],
       ["g a", de ? "Artikel" : "Articles"],
-      ["g s", de ? "Markiert" : "Starred"],
+      ["g s", de ? "Gemerkt" : "Starred"],
       ["g f", "Feeds"],
       ["g d", "Digests"],
       ["/", de ? "Suchen" : "Search"],
@@ -45,9 +45,9 @@
       ["o, Enter", de ? "Artikel öffnen" : "Open article"],
       ["v", de ? "Original in neuem Tab" : "Original in new tab"],
       ["m", de ? "Gelesen / ungelesen" : "Read / unread"],
-      ["s", de ? "Markieren" : "Star"],
+      ["s", de ? "Merken" : "Star"],
       ["n", de ? "Ältere laden" : "Load older"],
-      ["A", de ? "Alle als gelesen markieren" : "Mark all as read"]
+      ["Shift+A", de ? "Alle als gelesen markieren" : "Mark all as read"]
     ]],
     [de ? "Lesen" : "Reading", [
       ["j / k", de ? "Älterer / neuerer Artikel" : "Older / newer article"],
@@ -56,7 +56,7 @@
       ["v", de ? "Original in neuem Tab" : "Original in new tab"],
       ["f", de ? "Vollständigen Artikel laden" : "Load full article"],
       ["m", de ? "Als ungelesen markieren" : "Mark unread"],
-      ["s", de ? "Markieren" : "Star"]
+      ["s", de ? "Merken" : "Star"]
     ]]
   ];
   var GOTO = { h: "/", a: "/articles", s: "/articles?view=starred", f: "/feeds", d: "/digests" };
@@ -195,7 +195,8 @@
   });
 
   // htmx replaces list items after read/star: keep the highlight.
-  document.addEventListener("htmx:afterSwap", function () {
+  // (htmx:load fires on the new element; afterSwap targets the removed one.)
+  document.addEventListener("htmx:load", function () {
     var li = focused();
     if (li) li.classList.add("kb-focus");
   });

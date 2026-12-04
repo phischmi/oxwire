@@ -3,6 +3,7 @@
 /// UI texts. Every field must exist in both languages, so a missing
 /// translation is a compile error.
 pub struct Tr {
+    pub filter_rule: &'static str,
     pub choose_feed_title: &'static str,
     pub subscribe: &'static str,
     pub feed_url_hint: &'static str,
@@ -207,6 +208,7 @@ pub struct Tr {
 }
 
 pub static DE: Tr = Tr {
+    filter_rule: "Regel",
     choose_feed_title: "Feed auswählen",
     subscribe: "Abonnieren",
     feed_url_hint: "Eine Website-Adresse reicht – oxwire sucht den Feed selbst.",
@@ -411,6 +413,7 @@ pub static DE: Tr = Tr {
 };
 
 pub static EN: Tr = Tr {
+    filter_rule: "Rule",
     choose_feed_title: "Choose a feed",
     subscribe: "Subscribe",
     feed_url_hint: "A website address is enough – oxwire finds the feed itself.",

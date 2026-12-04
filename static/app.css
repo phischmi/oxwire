@@ -225,7 +225,7 @@ td.actions { text-align: right; white-space: nowrap; }
 label { display: block; font-weight: 600; font-size: .88rem; margin-bottom: .3rem; }
 .hint { color: var(--muted); font-size: .82rem; margin-top: .25rem; font-weight: 400; }
 
-input[type=text], input[type=url], input[type=number], input[type=search], select, textarea {
+input[type=text], input[type=password], input[type=url], input[type=number], input[type=search], select, textarea {
   width: 100%;
   padding: .55rem .7rem;
   border: 1px solid var(--border);
@@ -408,7 +408,7 @@ a.card-link { display: block; color: inherit; text-decoration: none; }
 a.card-link:hover { border-color: var(--accent); }
 .page-head.mb-s { margin-bottom: .5rem; }
 .lang-toggle { margin-left: auto; }
-input[type=text], input[type=url], input[type=number], input[type=search], select { height: 2.6rem; }
+input[type=text], input[type=password], input[type=url], input[type=number], input[type=search], select { height: 2.6rem; }
 li.article .article-summary {
   display: -webkit-box;
   -webkit-line-clamp: 3;
@@ -426,7 +426,8 @@ li.article.kb-focus { box-shadow: inset 3px 0 0 var(--accent); background: var(-
 }
 .kb-help .card { max-width: 460px; width: 100%; max-height: 90vh; overflow: auto; margin: 0; }
 .kb-help h3 { margin: 1rem 0 .4rem; font-size: .95rem; }
-.kb-help th { text-align: left; white-space: nowrap; padding-right: 1rem; font-weight: 400; }
+.kb-help table { width: 100%; }
+.kb-help th { width: 9rem; white-space: nowrap; font-weight: 400; text-transform: none; letter-spacing: 0; color: var(--text); }
 kbd {
   display: inline-block; min-width: 1.5em; padding: .05em .4em; text-align: center;
   font: 600 .8rem/1.4 ui-monospace, SFMono-Regular, Menlo, monospace;

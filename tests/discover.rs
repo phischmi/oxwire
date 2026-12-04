@@ -49,7 +49,17 @@ async fn site_with_feeds() -> String {
             )
             .route("/plain", get(|| async { Html("<html><body>Kein Link</body></html>") }))
             .route("/blog/rss.xml", get(|| async { rss("Blog") }))
-            .route("/feed", get(|| async { rss("Fallback") })),
+            .route("/feed", get(|| async { rss("Fallback") }))
+            .route("/comments.atom", get(|| async { rss("Kommentare") }))
+            .route(
+                "/broken",
+                get(|| async {
+                    Html(r#"<html><head>
+                    <link rel="alternate" type="application/rss+xml" title="Kaputt" href="/gone.xml">
+                    <link rel="alternate" type="application/rss+xml" href="/blog/rss.xml">
+                    </head></html>"#)
+                }),
+            ),
     )
     .await
 }
@@ -128,6 +138,14 @@ async fn website_address_finds_feed() {
     let r = post(&t, format!("url={}", enc(&format!("{a}/plain")))).await;
     assert!(location(&r).starts_with("ok="), "{}", location(&r));
     assert_eq!(feed_urls(&t).await[1], format!("{a}/feed"));
+
+    // Links to dead feeds are skipped; one working feed is added directly.
+    let r = post(&t, format!("url={}", enc(&format!("{a}/broken")))).await;
+    assert!(
+        location(&r).contains("bereits vorhanden"),
+        "{}",
+        location(&r)
+    );
 
     // Chosen from the list: added as given.
     let r = post(
