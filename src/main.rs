@@ -36,7 +36,9 @@ async fn main() -> Result<()> {
             Ok(())
         }
         Some(other) => {
-            eprintln!("unknown command {other:?}. Usage: oxwire [serve|healthcheck|reset-password|version]");
+            eprintln!(
+                "unknown command {other:?}. Usage: oxwire [serve|healthcheck|reset-password|version]"
+            );
             std::process::exit(2);
         }
     }

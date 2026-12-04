@@ -172,7 +172,10 @@ impl Config {
                     .parse()
                     .map_err(|_| anyhow::anyhow!("unknown time zone in OXWIRE_TIMEZONE: {tz}"))?,
             },
-            ui_auth: match var("OXWIRE_UI_AUTH").map(|v| v.to_ascii_lowercase()).as_deref() {
+            ui_auth: match var("OXWIRE_UI_AUTH")
+                .map(|v| v.to_ascii_lowercase())
+                .as_deref()
+            {
                 None | Some("password") => UiAuth::Password,
                 Some("proxy") => UiAuth::Proxy,
                 Some(other) => bail!("OXWIRE_UI_AUTH must be 'password' or 'proxy' (got {other})"),

@@ -57,8 +57,7 @@ impl LoginGuard {
         while f.front().is_some_and(|t| t.elapsed() >= WINDOW) {
             f.pop_front();
         }
-        (f.len() >= MAX_FAILURES)
-            .then(|| (WINDOW.saturating_sub(f[0].elapsed())).as_secs() + 1)
+        (f.len() >= MAX_FAILURES).then(|| (WINDOW.saturating_sub(f[0].elapsed())).as_secs() + 1)
     }
 
     fn record_failure(&self) {
@@ -204,7 +203,11 @@ pub fn session_cookie(h: &HeaderMap) -> Option<String> {
 }
 
 fn set_cookie(resp: &mut Response, s: &AppState, value: &str, max_age: i64) {
-    let secure = if s.cfg.secure_cookies() { "; Secure" } else { "" };
+    let secure = if s.cfg.secure_cookies() {
+        "; Secure"
+    } else {
+        ""
+    };
     let c = format!("{COOKIE}={value}; Path=/; Max-Age={max_age}; HttpOnly; SameSite=Lax{secure}");
     if let Ok(v) = HeaderValue::from_str(&c) {
         resp.headers_mut().append(header::SET_COOKIE, v);
@@ -266,9 +269,7 @@ pub async fn require_login(State(s): State<AppState>, req: Request, next: Next) 
     // posts that is the page they are on, not the fragment/action URL.
     let h = req.headers();
     let wanted = if req.method() == Method::GET && !h.contains_key("hx-request") {
-        req.uri()
-            .path_and_query()
-            .map(|p| p.as_str().to_string())
+        req.uri().path_and_query().map(|p| p.as_str().to_string())
     } else {
         referer_path(h)
     };

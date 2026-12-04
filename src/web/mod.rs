@@ -20,7 +20,6 @@ use tower_http::{
 
 use crate::{app::AppState, auth, mcp};
 
-
 /// Cache-busting token for static assets.
 pub const ASSET_VERSION: &str = env!("CARGO_PKG_VERSION");
 
@@ -59,7 +58,10 @@ pub fn router(state: AppState, shutdown: CancellationToken) -> Router {
             get(auth::oauth::authorize_get).post(auth::oauth::authorize_post),
         )
         .route("/settings/password", post(auth::login::change_password))
-        .route("/settings/sessions/revoke", post(auth::login::revoke_sessions))
+        .route(
+            "/settings/sessions/revoke",
+            post(auth::login::revoke_sessions),
+        )
         .layer(middleware::from_fn_with_state(
             state.clone(),
             auth::login::require_login,

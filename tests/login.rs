@@ -32,7 +32,10 @@ async fn get(s: &AppState, path: &str, cookie: Option<&str>) -> Response {
     if let Some(c) = cookie {
         r = r.header(header::COOKIE, format!("{}={c}", login::COOKIE));
     }
-    app(s).oneshot(r.body(Body::empty()).unwrap()).await.unwrap()
+    app(s)
+        .oneshot(r.body(Body::empty()).unwrap())
+        .await
+        .unwrap()
 }
 
 async fn post(s: &AppState, path: &str, form: &str, cookie: Option<&str>) -> Response {
@@ -62,9 +65,7 @@ fn session_from(r: &Response) -> Option<String> {
         .iter()
         .filter_map(|v| v.to_str().ok())
         .find(|v| v.starts_with(login::COOKIE))
-        .map(|v| {
-            v.split(';').next().unwrap()[login::COOKIE.len() + 1..].to_string()
-        })
+        .map(|v| v.split(';').next().unwrap()[login::COOKIE.len() + 1..].to_string())
 }
 
 async fn body(r: Response) -> String {
@@ -73,7 +74,9 @@ async fn body(r: Response) -> String {
 }
 
 async fn signed_in(s: &AppState) -> String {
-    login::set_password(&s.db, "a long enough password").await.unwrap();
+    login::set_password(&s.db, "a long enough password")
+        .await
+        .unwrap();
     let r = post(s, "/login", "password=a+long+enough+password", None).await;
     assert_eq!(r.status(), StatusCode::SEE_OTHER);
     session_from(&r).unwrap()
@@ -125,7 +128,10 @@ async fn fresh_instance_needs_setup_code() {
     let token = session_from(&r).unwrap();
     assert!(login::password_is_set(&s.db).await.unwrap());
 
-    assert_eq!(get(&s, "/feeds", Some(&token)).await.status(), StatusCode::OK);
+    assert_eq!(
+        get(&s, "/feeds", Some(&token)).await.status(),
+        StatusCode::OK
+    );
     // Setup is closed once a password exists, and the code is used up.
     let r = get(&s, "/setup", None).await;
     assert_eq!(location(&r), "/login");
@@ -137,7 +143,9 @@ async fn fresh_instance_needs_setup_code() {
 async fn login_logout_and_redirect_back() {
     let t = common::setup().await;
     let s = state(&t).await;
-    login::set_password(&s.db, "a long enough password").await.unwrap();
+    login::set_password(&s.db, "a long enough password")
+        .await
+        .unwrap();
 
     let r = get(&s, "/articles?view=starred", None).await;
     assert_eq!(location(&r), "/login?next=%2Farticles%3Fview%3Dstarred");
@@ -184,13 +192,22 @@ async fn login_logout_and_redirect_back() {
 async fn machine_endpoints_stay_open() {
     let t = common::setup().await;
     let s = state(&t).await;
-    login::set_password(&s.db, "a long enough password").await.unwrap();
+    login::set_password(&s.db, "a long enough password")
+        .await
+        .unwrap();
 
-    for path in ["/healthz", "/static/app.css", "/.well-known/oauth-authorization-server"] {
+    for path in [
+        "/healthz",
+        "/static/app.css",
+        "/.well-known/oauth-authorization-server",
+    ] {
         assert_eq!(get(&s, path, None).await.status(), StatusCode::OK, "{path}");
     }
     // MCP answers with its own 401, not a login redirect.
-    assert_eq!(get(&s, "/mcp", None).await.status(), StatusCode::UNAUTHORIZED);
+    assert_eq!(
+        get(&s, "/mcp", None).await.status(),
+        StatusCode::UNAUTHORIZED
+    );
     // The OAuth consent page needs the login and returns to it afterwards.
     let r = get(&s, "/oauth/authorize?client_id=x&state=y", None).await;
     assert_eq!(
@@ -198,14 +215,19 @@ async fn machine_endpoints_stay_open() {
         "/login?next=%2Foauth%2Fauthorize%3Fclient_id%3Dx%26state%3Dy"
     );
     // The language switch works before signing in.
-    assert_eq!(get(&s, "/lang/en", None).await.status(), StatusCode::SEE_OTHER);
+    assert_eq!(
+        get(&s, "/lang/en", None).await.status(),
+        StatusCode::SEE_OTHER
+    );
 }
 
 #[tokio::test]
 async fn htmx_requests_navigate_to_login() {
     let t = common::setup().await;
     let s = state(&t).await;
-    login::set_password(&s.db, "a long enough password").await.unwrap();
+    login::set_password(&s.db, "a long enough password")
+        .await
+        .unwrap();
     let r = app(&s)
         .oneshot(
             Request::post("/poll-all")
@@ -230,8 +252,8 @@ async fn password_change_signs_out_other_browsers() {
     let t = common::setup().await;
     let s = state(&t).await;
     let mine = signed_in(&s).await;
-    let other = session_from(&post(&s, "/login", "password=a+long+enough+password", None).await)
-        .unwrap();
+    let other =
+        session_from(&post(&s, "/login", "password=a+long+enough+password", None).await).unwrap();
 
     let page = body(get(&s, "/settings", Some(&mine)).await).await;
     assert!(page.contains("/settings/password"));

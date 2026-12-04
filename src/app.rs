@@ -3,7 +3,11 @@
 use std::sync::Arc;
 
 use crate::{
-    auth::{login::LoginGuard, oauth::OAuthState}, config::Config, db::Db, digest::DigestService, poller::Poller,
+    auth::{login::LoginGuard, oauth::OAuthState},
+    config::Config,
+    db::Db,
+    digest::DigestService,
+    poller::Poller,
 };
 
 #[derive(Clone)]

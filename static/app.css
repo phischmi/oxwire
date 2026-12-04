@@ -416,3 +416,4 @@ li.article .article-summary {
   -webkit-box-orient: vertical;
   overflow: hidden;
 }
+th.num, td.num { text-align: right; font-variant-numeric: tabular-nums; }
