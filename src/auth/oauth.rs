@@ -3,10 +3,17 @@
 //! * Discovery: RFC 9728 (protected resource) + RFC 8414 (AS metadata)
 //! * Clients: Dynamic Client Registration (RFC 7591) and Client ID Metadata
 //!   Documents (client_id is an HTTPS URL)
-//! * Authorization code + PKCE (S256 only), refresh tokens with rotation
-//! * The consent page (`/oauth/authorize`) is meant to sit behind the
-//!   reverse proxy's basic auth; oxwire itself only adds a CSRF-protected
-//!   "allow" click.
+//!   Documents (client_id is an HTTPS URL). Only the configured redirect URIs
+//!   (claude.ai / claude.com, optionally loopback) are accepted.
+//! * Authorization code + PKCE (S256 only); codes are single-use and live
+//!   five minutes.
+//! * Tokens are 256-bit random values stored only as SHA-256 hashes.
+//!   Refresh tokens rotate; the previous one stays valid for two minutes so
+//!   parallel refreshes do not lock the client out. Disconnecting a client
+//!   in the UI revokes all its tokens at once.
+//! * The consent page (`/oauth/authorize`) sits behind the web UI sign-in
+//!   (or the proxy's authentication with `OXWIRE_UI_AUTH=proxy`) and adds a
+//!   single-use CSRF nonce.
 
 use std::{
     collections::HashMap,

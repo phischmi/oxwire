@@ -6,7 +6,7 @@ use super::{Db, now};
 /// Name of the implicit catch-all topic. It is not stored in the DB.
 pub const FALLBACK_TOPIC: &str = "Sonstiges";
 pub const FALLBACK_DESCRIPTION: &str =
-    "Alles, was keinem der anderen Themen eindeutig zugeordnet werden kann.";
+    "Anything that does not clearly fit one of the other topics.";
 
 #[derive(Debug, Clone, sqlx::FromRow, Serialize)]
 pub struct Topic {

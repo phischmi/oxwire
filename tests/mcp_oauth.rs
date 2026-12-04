@@ -375,7 +375,7 @@ async fn oauth_flow_and_mcp_tools() {
     )
     .await;
     assert_eq!(r["result"]["isError"], json!(true), "{r}");
-    assert!(r.to_string().contains("keine Meldung"), "{r}");
+    assert!(r.to_string().contains("no story"), "{r}");
 
     let (_, r) = mcp(
         &s,

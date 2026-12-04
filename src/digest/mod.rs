@@ -9,11 +9,9 @@
 //! * [`DigestService::housekeeping`] auto-acks articles that stayed open too
 //!   long and prunes old data.
 //!
-//! The MCP tools are a thin layer over this service. A later internal LLM
-//! provider (see [`provider`]) uses the very same calls.
+//! The MCP tools are a thin layer over this service.
 
 pub mod doc;
-pub mod provider;
 
 /// SQL condition for "a digest run still has to cover this article" on
 /// `articles a`; `?1` is the `skip_read` setting (0/1).
@@ -208,13 +206,15 @@ impl DigestService {
             .bind(rows.len() as i64)
             .execute(&mut *tx)
             .await?;
-        for r in &rows {
-            sqlx::query("INSERT INTO batch_articles (batch_id, article_id) VALUES (?, ?)")
-                .bind(&batch_id)
-                .bind(r.id)
-                .execute(&mut *tx)
-                .await?;
-        }
+        let ids: Vec<i64> = rows.iter().map(|r| r.id).collect();
+        sqlx::query(
+            "INSERT INTO batch_articles (batch_id, article_id)
+             SELECT ?, value FROM json_each(?)",
+        )
+        .bind(&batch_id)
+        .bind(serde_json::to_string(&ids)?)
+        .execute(&mut *tx)
+        .await?;
         tx.commit().await?;
 
         let batch_size = rows.len();
@@ -288,8 +288,8 @@ impl DigestService {
                 warnings,
                 still_pending,
                 message: format!(
-                    "Batch '{batch_id}' ist unbekannt oder abgelaufen. Es wurde nichts quittiert; \
-                     die Artikel bleiben offen und kommen beim nächsten get_pending_articles wieder."
+                    "Batch '{batch_id}' is unknown or expired. Nothing was acknowledged; its \
+                     articles stay pending and come back with the next get_pending_articles."
                 ),
             });
         };
@@ -328,7 +328,7 @@ impl DigestService {
                 warnings,
                 still_pending,
                 message: format!(
-                    "Batch '{batch_id}' wurde bereits am {} quittiert ({} Artikel). Nichts geändert.",
+                    "Batch '{batch_id}' was already acknowledged at {} ({} articles). Nothing changed.",
                     ts_rfc3339(acked_at),
                     batch.acked_count.unwrap_or(batch.article_count)
                 ),
@@ -391,21 +391,21 @@ impl DigestService {
             warnings,
             still_pending,
             message: format!(
-                "{acked_now} Artikel quittiert.{}{}",
+                "{acked_now} articles acknowledged.{}{}",
                 match digest_id {
                     Some(id) => format!(
-                        " Digest gespeichert: {} – im Chat nur kurz mit diesem Link darauf hinweisen.",
+                        " Digest published at {} – just give the user this link.",
                         url_of(id)
                     ),
                     None => String::new(),
                 },
                 if still_pending > 0 {
                     format!(
-                        " {still_pending} Artikel sind noch offen (neu eingetroffen oder nicht \
-                         im Batch) und kommen beim nächsten Lauf."
+                        " {still_pending} articles are still pending (new, or not in this \
+                         batch) and come with the next run."
                     )
                 } else {
-                    " Keine offenen Artikel mehr.".to_string()
+                    " Nothing else is pending.".to_string()
                 }
             ),
         })

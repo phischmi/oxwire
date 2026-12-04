@@ -229,47 +229,40 @@ pub async fn next_unread(db: &Db, after: &ArticleRow) -> Result<Option<i64>> {
 
 /// Mark articles read or unread. Returns the number of rows changed.
 pub async fn set_read(db: &Db, ids: &[i64], read: bool) -> Result<u64> {
-    let t = now();
-    let mut n = 0;
-    let mut tx = super::begin_write(db).await?;
-    for id in ids {
-        n += if read {
-            sqlx::query("UPDATE articles SET read_at = ? WHERE id = ? AND read_at IS NULL")
-                .bind(t)
-                .bind(id)
-        } else {
-            sqlx::query("UPDATE articles SET read_at = NULL WHERE id = ? AND read_at IS NOT NULL")
-                .bind(id)
-        }
-        .execute(&mut *tx)
-        .await?
-        .rows_affected();
-    }
-    tx.commit().await?;
-    Ok(n)
+    set_flag(
+        db,
+        "UPDATE articles SET read_at = CASE WHEN ?1 THEN ?2 END
+         WHERE id IN (SELECT value FROM json_each(?3)) AND (read_at IS NULL) = ?1",
+        ids,
+        read,
+    )
+    .await
 }
 
 pub async fn set_starred(db: &Db, ids: &[i64], starred: bool) -> Result<u64> {
-    let t = now();
-    let mut n = 0;
-    let mut tx = super::begin_write(db).await?;
-    for id in ids {
-        n += if starred {
-            sqlx::query("UPDATE articles SET starred_at = ? WHERE id = ? AND starred_at IS NULL")
-                .bind(t)
-                .bind(id)
-        } else {
-            sqlx::query(
-                "UPDATE articles SET starred_at = NULL WHERE id = ? AND starred_at IS NOT NULL",
-            )
-            .bind(id)
-        }
-        .execute(&mut *tx)
-        .await?
-        .rows_affected();
+    set_flag(
+        db,
+        "UPDATE articles SET starred_at = CASE WHEN ?1 THEN ?2 END
+         WHERE id IN (SELECT value FROM json_each(?3)) AND (starred_at IS NULL) = ?1",
+        ids,
+        starred,
+    )
+    .await
+}
+
+/// Set or clear a timestamp flag (`read_at` / `starred_at`) with `sql`.
+/// Returns the number of articles whose state changed.
+async fn set_flag(db: &Db, sql: &'static str, ids: &[i64], on: bool) -> Result<u64> {
+    if ids.is_empty() {
+        return Ok(0);
     }
-    tx.commit().await?;
-    Ok(n)
+    Ok(sqlx::query(sql)
+        .bind(on)
+        .bind(now())
+        .bind(serde_json::to_string(ids)?)
+        .execute(db)
+        .await?
+        .rows_affected())
 }
 
 /// Mark everything matching (feed, topic, first seen up to `until`) as read.

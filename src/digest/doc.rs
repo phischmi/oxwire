@@ -29,7 +29,7 @@ const MAX_HEADLINE: usize = 200;
 const MAX_TEXT: usize = 1500;
 
 // ---------------------------------------------------------------------------
-// Input (MCP tool / internal providers)
+// Input (MCP tool)
 
 /// A digest as written by the assistant. oxwire adds pictures, sources and layout.
 #[derive(Debug, Clone, Default, Deserialize, Serialize, JsonSchema)]
@@ -258,7 +258,7 @@ pub async fn build(db: &Db, input: &DigestInput, topics: &[Topic]) -> Result<Bui
         .collect();
     if !unknown.is_empty() {
         warnings.push(format!(
-            "Unbekannte Artikel-IDs ignoriert: {}",
+            "Unknown article ids ignored: {}",
             unknown.join(", ")
         ));
     }
@@ -335,14 +335,13 @@ pub async fn build(db: &Db, input: &DigestInput, topics: &[Topic]) -> Result<Bui
     }
     if dropped > 0 {
         warnings.push(format!(
-            "{dropped} Meldung(en) ohne Überschrift oder über dem Limit von {MAX_ITEMS} wurden weggelassen."
+            "{dropped} stories without a headline or beyond the limit of {MAX_ITEMS} were left out."
         ));
     }
     if sections.is_empty() {
         return Err(InvalidDigest(
-            "Der Digest enthält keine Meldung. Jede Meldung braucht eine headline (oder \
-             article_ids, aus denen sich eine ergibt). Es wurde nichts quittiert – bitte \
-             korrigieren und ack_batch erneut aufrufen."
+            "The digest contains no story. Every story needs a headline (or article_ids to \
+             take one from). Nothing was acknowledged – fix the digest and call ack_batch again."
                 .into(),
         )
         .into());

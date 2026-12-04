@@ -7,8 +7,8 @@
 //! and remember the rule in `filtered_by`.
 //!
 //! Terms are comma-separated and match whole words, case-insensitively.
-//! A `*` at the start or end allows longer words: `fußball*` also matches
-//! „Fußballspiel“. URL rules match plain substrings.
+//! A `*` at the start or end allows longer words: `foot*` also matches
+//! "football". URL rules match plain substrings.
 
 use anyhow::Result;
 use serde::Serialize;
