@@ -3,6 +3,7 @@
 /// UI texts. Every field must exist in both languages, so a missing
 /// translation is a compile error.
 pub struct Tr {
+    pub shortcuts_hint: &'static str,
     pub filters_title: &'static str,
     pub filters_intro: &'static str,
     pub no_filters: &'static str,
@@ -203,6 +204,7 @@ pub struct Tr {
 }
 
 pub static DE: Tr = Tr {
+    shortcuts_hint: "Tipp: Mit ? siehst du alle Tastenkürzel (j/k blättern, m gelesen, s markieren).",
     filters_title: "Filterregeln",
     filters_intro: "Gefilterte Artikel landen in keinem Digest und gelten als gelesen, auch in Reader-Apps. Stichwörter mit Komma trennen; sie treffen ganze Wörter, ohne Groß-/Kleinschreibung. Ein * am Anfang oder Ende erlaubt längere Wörter (fußball* trifft auch „Fußballspiel“).",
     no_filters: "Noch keine Filterregeln.",
@@ -403,6 +405,7 @@ pub static DE: Tr = Tr {
 };
 
 pub static EN: Tr = Tr {
+    shortcuts_hint: "Tip: press ? for all keyboard shortcuts (j/k to move, m read, s star).",
     filters_title: "Filter rules",
     filters_intro: "Filtered articles never reach a digest and count as read, also in reader apps. Separate keywords with commas; they match whole words, ignoring case. A * at the start or end allows longer words (football* also matches “footballer”).",
     no_filters: "No filter rules yet.",

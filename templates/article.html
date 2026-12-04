@@ -1,11 +1,11 @@
 {% extends "base.html" %}
 {% block content %}
 <div class="reader-nav">
-  <a class="btn sm ghost" href="{{ back }}">← {{ t.back_to_list }}</a>
+  <a class="btn sm ghost" href="{{ back }}" data-kb="back">← {{ t.back_to_list }}</a>
   <span class="spacer"></span>
-  {% if let Some(id) = newer %}<a class="btn sm ghost" href="/articles/{{ id }}" rel="prev" title="{{ t.newer }}">↑</a>{% endif %}
-  {% if let Some(id) = older %}<a class="btn sm ghost" href="/articles/{{ id }}" rel="next" title="{{ t.older }}">↓</a>{% endif %}
-  {% if let Some(id) = next_unread %}<a class="btn sm" href="/articles/{{ id }}">{{ t.next_unread }} →</a>{% endif %}
+  {% if let Some(id) = newer %}<a class="btn sm ghost" href="/articles/{{ id }}" rel="prev" title="{{ t.newer }}" data-kb="newer">↑</a>{% endif %}
+  {% if let Some(id) = older %}<a class="btn sm ghost" href="/articles/{{ id }}" rel="next" title="{{ t.older }}" data-kb="older">↓</a>{% endif %}
+  {% if let Some(id) = next_unread %}<a class="btn sm" href="/articles/{{ id }}" data-kb="next-unread">{{ t.next_unread }} →</a>{% endif %}
 </div>
 
 {% include "_flash.html" %}
@@ -23,19 +23,19 @@
     {% if let Some(h) = content %}{{ h|safe }}{% else %}<p>{{ a.summary }}</p>{% endif %}
   </div>
   <div class="form-actions mt">
-    {% if let Some(u) = a.url %}<a class="btn primary" href="{{ u }}" target="_blank" rel="noopener noreferrer">{{ t.open_original }} ↗</a>{% endif %}
+    {% if let Some(u) = a.url %}<a class="btn primary" href="{{ u }}" target="_blank" rel="noopener noreferrer" data-kb="original">{{ t.open_original }} ↗</a>{% endif %}
     {% if !full_article %}{% if a.url.is_some() %}
     <form method="post" action="/articles/{{ a.id }}/fulltext" class="inline">
-      <button type="submit">⤓ {{ t.load_full_article }}</button>
+      <button type="submit" data-kb="fulltext">⤓ {{ t.load_full_article }}</button>
     </form>
     {% endif %}{% endif %}
     <form method="post" action="/articles/{{ a.id }}/read" class="inline">
       <input type="hidden" name="value" value="0"><input type="hidden" name="back" value="{{ back }}">
-      <button type="submit">{{ t.mark_unread }}</button>
+      <button type="submit" data-kb="read">{{ t.mark_unread }}</button>
     </form>
     <form method="post" action="/articles/{{ a.id }}/star" class="inline">
       <input type="hidden" name="value" value="{% if a.starred %}0{% else %}1{% endif %}"><input type="hidden" name="back" value="/articles/{{ a.id }}">
-      <button type="submit" {% if a.starred %}class="starred"{% endif %}>{% if a.starred %}★ {{ t.unstar }}{% else %}☆ {{ t.star }}{% endif %}</button>
+      <button type="submit" data-kb="star" {% if a.starred %}class="starred"{% endif %}>{% if a.starred %}★ {{ t.unstar }}{% else %}☆ {{ t.star }}{% endif %}</button>
     </form>
   </div>
 </article>
