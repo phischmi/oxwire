@@ -35,6 +35,13 @@ pub const STATE_KEPT: i64 = 2;
 /// Fetching or extracting failed.
 pub const STATE_FAILED: i64 = 3;
 
+/// `articles.image_lookup`: preview image taken from the article page.
+pub const IMAGE_FOUND: i64 = 1;
+/// No usable image on the page, or the page could not be fetched.
+pub const IMAGE_NONE: i64 = 2;
+/// The page's image is a site-wide default (the same on other articles).
+pub const IMAGE_GENERIC: i64 = 3;
+
 /// Feed content with at least this much text counts as the full article.
 const ALREADY_FULL_CHARS: usize = 2500;
 /// Extracted text must be this much longer than the feed text to be used.
@@ -43,6 +50,9 @@ const MIN_GAIN: f64 = 1.15;
 /// (paywall, cookie wall, JavaScript-only page).
 const MIN_EXTRACTED_CHARS: usize = 250;
 const MAX_PAGE_BYTES: usize = 5 * 1024 * 1024;
+/// Image lookups read at most this much of a page, normally just its head.
+const MAX_HEAD_BYTES: usize = 512 * 1024;
+const HEAD_END: &[u8] = b"</head>";
 /// Only articles this recent are processed in the background, so adding a
 /// feed with a long history does not trigger hundreds of page fetches.
 const WINDOW_SECS: i64 = 3 * 86_400;
@@ -137,12 +147,13 @@ impl FullText {
     /// the reading view).
     pub async fn process(&self, article_id: i64, force: bool) -> Result<Outcome> {
         let row: Option<SourceRow> = sqlx::query_as(
-            "SELECT url, title, content_html, summary, image_url FROM articles WHERE id = ?",
+            "SELECT feed_id, url, title, content_html, summary, image_url FROM articles WHERE id = ?",
         )
         .bind(article_id)
         .fetch_optional(&self.db)
         .await?;
         let Some(SourceRow {
+            feed_id,
             url: Some(url),
             title,
             content,
@@ -168,9 +179,17 @@ impl FullText {
                 let msg = format!("{e:#}");
                 debug!(article_id, %url, error = %msg, "full text failed");
                 self.set_state(article_id, STATE_FAILED).await?;
+                if image.is_none() {
+                    self.store_image(article_id, feed_id, None).await?;
+                }
                 return Ok(Outcome::Failed(msg));
             }
         };
+        // The page is here anyway: take its preview image if the feed had none.
+        if image.is_none() {
+            self.store_image(article_id, feed_id, ex.image.clone())
+                .await?;
+        }
         if ex.text_chars < MIN_EXTRACTED_CHARS
             || (ex.text_chars as f64) < feed_chars as f64 * MIN_GAIN
             || !about_same_story(&title, &ex)
@@ -185,13 +204,12 @@ impl FullText {
             (summary.chars().count() < 80).then(|| truncate(&ex.text, MAX_SUMMARY_CHARS));
         sqlx::query(
             "UPDATE articles SET content_html = ?1, fulltext_state = ?2, fulltext_at = ?3,
-                 image_url = coalesce(image_url, ?4), summary = coalesce(?5, summary)
-             WHERE id = ?6",
+                 summary = coalesce(?4, summary)
+             WHERE id = ?5",
         )
         .bind(&ex.html)
         .bind(STATE_FULL)
         .bind(db::now())
-        .bind(image.is_none().then_some(ex.image).flatten())
         .bind(new_summary)
         .bind(article_id)
         .execute(&self.db)
@@ -210,6 +228,13 @@ impl FullText {
     }
 
     async fn fetch(&self, url: &str) -> Result<Extracted> {
+        let page = self.get_page(url, false).await?;
+        tokio::task::spawn_blocking(move || extract(&page.html, &page.url)).await?
+    }
+
+    /// Fetch an HTML page through the guarded client. With `head_only`,
+    /// reading stops after `</head>` (enough for the page's metadata).
+    async fn get_page(&self, url: &str, head_only: bool) -> Result<Page> {
         let url = Url::parse(url).context("invalid link")?;
         check_url(&url, self.allow_private)?;
         let mut resp = self
@@ -234,26 +259,178 @@ impl FullText {
             bail!("not an HTML page ({ctype})");
         }
         let final_url = resp.url().clone();
-        if resp
-            .content_length()
-            .is_some_and(|l| l as usize > MAX_PAGE_BYTES)
-        {
+        let limit = if head_only {
+            MAX_HEAD_BYTES
+        } else {
+            MAX_PAGE_BYTES
+        };
+        if !head_only && resp.content_length().is_some_and(|l| l as usize > limit) {
             bail!("page too large");
         }
         let mut bytes = Vec::new();
         while let Some(chunk) = resp.chunk().await? {
-            if bytes.len() + chunk.len() > MAX_PAGE_BYTES {
-                bail!("page too large");
+            let searched = bytes.len().saturating_sub(HEAD_END.len());
+            if bytes.len() + chunk.len() > limit {
+                if !head_only {
+                    bail!("page too large");
+                }
+                bytes.extend_from_slice(&chunk[..limit - bytes.len()]);
+                break;
             }
             bytes.extend_from_slice(&chunk);
+            if head_only
+                && bytes[searched..]
+                    .windows(HEAD_END.len())
+                    .any(|w| w.eq_ignore_ascii_case(HEAD_END))
+            {
+                break;
+            }
         }
-        let html = decode(&bytes, &ctype);
-        tokio::task::spawn_blocking(move || extract(&html, &final_url)).await?
+        Ok(Page {
+            html: decode(&bytes, &ctype),
+            url: final_url,
+        })
     }
+
+    /// Look for preview images of recent articles whose feed ships none.
+    /// Articles waiting for the full-text pass are skipped: that pass reads
+    /// the same page and takes the image along.
+    pub async fn run_page_images(&self, full_text_on: bool) -> Result<usize> {
+        let ids: Vec<i64> = sqlx::query_scalar(
+            "SELECT a.id FROM articles a JOIN feeds f ON f.id = a.feed_id
+             WHERE a.image_url IS NULL AND a.image_lookup IS NULL AND a.url IS NOT NULL
+               AND a.filtered_by IS NULL AND f.kind = 'rss'
+               AND a.first_seen_at >= ?1 AND coalesce(a.published_at, a.first_seen_at) >= ?1
+               AND NOT (a.fulltext_state IS NULL AND coalesce(f.full_text, ?2) = 1)
+             ORDER BY a.first_seen_at DESC, a.id DESC LIMIT ?3",
+        )
+        .bind(db::now() - WINDOW_SECS)
+        .bind(i64::from(full_text_on))
+        .bind(BATCH)
+        .fetch_all(&self.db)
+        .await?;
+        let sem = Arc::new(Semaphore::new(self.concurrency));
+        let mut set = JoinSet::new();
+        for id in ids {
+            let this = self.clone();
+            let sem = sem.clone();
+            set.spawn(async move {
+                let _permit = sem.acquire_owned().await;
+                this.lookup_image(id).await
+            });
+        }
+        let mut found = 0;
+        while let Some(res) = set.join_next().await {
+            if let Ok(Ok(true)) = res {
+                found += 1;
+            }
+        }
+        if found > 0 {
+            info!(found, "preview images taken from article pages");
+        }
+        Ok(found)
+    }
+
+    /// Read the head of an article page and store its preview image.
+    pub async fn lookup_image(&self, article_id: i64) -> Result<bool> {
+        let row: Option<(i64, Option<String>)> =
+            sqlx::query_as("SELECT feed_id, url FROM articles WHERE id = ?")
+                .bind(article_id)
+                .fetch_optional(&self.db)
+                .await?;
+        let Some((feed_id, Some(url))) = row else {
+            return Ok(false);
+        };
+        let image = match self.get_page(&url, true).await {
+            Ok(page) => page_image(&page.html, &page.url),
+            Err(e) => {
+                debug!(article_id, %url, error = %format!("{e:#}"), "page image lookup failed");
+                None
+            }
+        };
+        self.store_image(article_id, feed_id, image).await
+    }
+
+    /// Store a looked-up preview image. A picture another article of the
+    /// same feed already has is a site-wide default (usually the logo): it is
+    /// rejected here and removed where an earlier lookup set it.
+    async fn store_image(
+        &self,
+        article_id: i64,
+        feed_id: i64,
+        image: Option<String>,
+    ) -> Result<bool> {
+        let Some(image) = image else {
+            sqlx::query("UPDATE articles SET image_lookup = ? WHERE id = ?")
+                .bind(IMAGE_NONE)
+                .bind(article_id)
+                .execute(&self.db)
+                .await?;
+            return Ok(false);
+        };
+        let mut tx = db::begin_write(&self.db).await?;
+        let taken: bool = sqlx::query_scalar(
+            "SELECT EXISTS (SELECT 1 FROM articles WHERE feed_id = ? AND image_url = ? AND id <> ?)",
+        )
+        .bind(feed_id)
+        .bind(&image)
+        .bind(article_id)
+        .fetch_one(&mut *tx)
+        .await?;
+        if taken {
+            sqlx::query(
+                "UPDATE articles SET image_url = NULL, image_lookup = ?1
+                 WHERE feed_id = ?2 AND image_url = ?3 AND image_lookup = ?4",
+            )
+            .bind(IMAGE_GENERIC)
+            .bind(feed_id)
+            .bind(&image)
+            .bind(IMAGE_FOUND)
+            .execute(&mut *tx)
+            .await?;
+        }
+        sqlx::query(
+            "UPDATE articles SET image_url = coalesce(image_url, ?1), image_lookup = ?2 WHERE id = ?3",
+        )
+        .bind((!taken).then_some(&image))
+        .bind(if taken { IMAGE_GENERIC } else { IMAGE_FOUND })
+        .bind(article_id)
+        .execute(&mut *tx)
+        .await?;
+        tx.commit().await?;
+        Ok(!taken)
+    }
+}
+
+struct Page {
+    html: String,
+    url: Url,
+}
+
+/// The page's own preview image (Open Graph, Twitter card, `image_src`).
+pub fn page_image(html: &str, base: &Url) -> Option<String> {
+    const CANDIDATES: &[(&str, &str)] = &[
+        ("meta[property='og:image:secure_url']", "content"),
+        ("meta[property='og:image']", "content"),
+        ("meta[name='og:image']", "content"),
+        ("meta[name='twitter:image']", "content"),
+        ("meta[name='twitter:image:src']", "content"),
+        ("meta[property='twitter:image']", "content"),
+        ("link[rel='image_src']", "href"),
+    ];
+    let doc = dom_query::Document::from(html);
+    CANDIDATES.iter().find_map(|(sel, attr)| {
+        doc.select(sel).iter().find_map(|el| {
+            let v = el.attr(attr)?;
+            let u = base.join(v.trim()).ok()?;
+            matches!(u.scheme(), "http" | "https").then(|| u.to_string())
+        })
+    })
 }
 
 #[derive(sqlx::FromRow)]
 struct SourceRow {
+    feed_id: i64,
     url: Option<String>,
     title: String,
     #[sqlx(rename = "content_html")]

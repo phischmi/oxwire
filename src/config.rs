@@ -21,6 +21,8 @@ pub struct SettingDefaults {
     pub read_on_ack: i64,
     /// 1 = fetch the full article page when a feed only ships a teaser.
     pub full_text: i64,
+    /// 1 = take a preview image from the article page when the feed has none.
+    pub page_images: i64,
 }
 
 #[derive(Debug, Clone)]
@@ -116,6 +118,7 @@ impl Config {
             skip_read: i64::from(parse_var("OXWIRE_DIGEST_SKIP_READ", true)?),
             read_on_ack: i64::from(parse_var("OXWIRE_DIGEST_MARKS_READ", true)?),
             full_text: i64::from(parse_var("OXWIRE_FULL_TEXT", false)?),
+            page_images: i64::from(parse_var("OXWIRE_PAGE_IMAGES", true)?),
         };
         let full_text_allow_private = parse_var("OXWIRE_FULL_TEXT_ALLOW_PRIVATE", false)?;
 
@@ -200,6 +203,7 @@ impl Config {
                 skip_read: 1,
                 read_on_ack: 1,
                 full_text: 0,
+                page_images: 0,
             },
             feed_timeout: Duration::from_secs(5),
             fetch_concurrency: 2,

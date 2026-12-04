@@ -1709,6 +1709,9 @@ struct SettingsPage {
     skip_read: bool,
     read_on_ack: bool,
     full_text: bool,
+    page_images: bool,
+    preferences: String,
+    max_preferences: usize,
     settings: Vec<SettingVm>,
     mcp_url: String,
     clients: Vec<ClientVm>,
@@ -1860,6 +1863,9 @@ async fn settings_view(
         skip_read: cur.skip_read(),
         read_on_ack: cur.read_on_ack(),
         full_text: cur.full_text(),
+        page_images: cur.page_images(),
+        preferences: db::settings::get_text(&s.db, db::settings::DIGEST_PREFERENCES).await?,
+        max_preferences: db::settings::MAX_PREFERENCES_CHARS,
         settings,
         mcp_url: s.cfg.mcp_resource(),
         clients,
@@ -1913,6 +1919,10 @@ async fn settings_save(
     Form(form): Form<Vec<(String, String)>>,
 ) -> AppResult<Response> {
     for (key, value) in form {
+        if key == db::settings::DIGEST_PREFERENCES {
+            db::settings::set_text(&s.db, &key, &value).await?;
+            continue;
+        }
         if !db::settings::BOUNDS.iter().any(|(k, _, _)| *k == key) {
             continue;
         }

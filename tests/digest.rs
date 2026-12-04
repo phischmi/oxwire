@@ -278,3 +278,62 @@ async fn web_view_shows_cards_with_pictures() {
     assert!(html.contains("Der Tag"));
     assert!(html.contains("https://img.example/a.jpg"));
 }
+
+#[tokio::test]
+async fn assistant_gets_preferences_and_recent_stories() {
+    use rmcp::{Json, handler::server::wrapper::Parameters};
+    let t = common::setup().await;
+    let s = DigestService::new(t.db.clone(), t.cfg.clone());
+    let mcp = oxwire::mcp::OxwireMcp::new(s.clone());
+
+    // Preferences are saved from the settings page.
+    let state = AppState::new(t.db.clone(), t.cfg.clone()).unwrap();
+    let app = oxwire::web::router(state, CancellationToken::new());
+    let r = app
+        .oneshot(
+            Request::builder()
+                .method("POST")
+                .uri("/settings")
+                .header("sec-fetch-site", "same-origin")
+                .header("content-type", "application/x-www-form-urlencoded")
+                .body(Body::from(
+                    "digest_preferences=++Mehr+Lokales%0D%0Akein+Sport++&skip_read=1",
+                ))
+                .unwrap(),
+        )
+        .await
+        .unwrap();
+    assert!(r.status().is_redirection());
+    let Json(topics) = mcp.get_topics().await.unwrap();
+    assert_eq!(
+        topics.preferences.as_deref(),
+        Some("Mehr Lokales\nkein Sport")
+    );
+
+    let feed = common::add_feed(&t.db, "https://news.example/feed").await;
+    common::add_articles(&t.db, feed, "x", 1).await;
+    let id = s.create_batch(None).await.unwrap().batch_id.unwrap();
+    let mut input = common::digest("Politik", "Haushalt beschlossen", &[]);
+    input.title = Some("Der Tag".into());
+    s.ack_batch(&id, Some(&input), "mcp").await.unwrap();
+
+    common::add_articles(&t.db, feed, "y", 1).await;
+    let Json(p) = mcp
+        .get_pending_articles(Parameters(oxwire::mcp::GetPendingParams { limit: None }))
+        .await
+        .unwrap();
+    assert_eq!(p.preferences.as_deref(), Some("Mehr Lokales\nkein Sport"));
+    assert_eq!(p.recent_digests.len(), 1);
+    assert_eq!(p.recent_digests[0].title, "Der Tag");
+    assert_eq!(p.recent_digests[0].sections[0].topic, "Politik");
+    assert_eq!(
+        p.recent_digests[0].sections[0].headlines,
+        ["Haushalt beschlossen"]
+    );
+
+    // Clearing the field removes the preferences.
+    db::settings::set_text(&t.db, db::settings::DIGEST_PREFERENCES, "  ")
+        .await
+        .unwrap();
+    assert!(mcp.get_topics().await.unwrap().0.preferences.is_none());
+}
