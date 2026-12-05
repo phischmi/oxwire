@@ -34,7 +34,8 @@
       {% endif %}
       <a class="lang-toggle" href="/lang/{{ lang.other().code() }}" hreflang="{{ lang.other().code() }}"
          title="{{ t.switch_lang }}" aria-label="{{ t.switch_lang }}">{{ lang.other().label() }}</a>
-      <button id="theme-toggle" class="theme-toggle" type="button" title="{{ t.toggle_theme }}" aria-label="{{ t.toggle_theme }}">☾</button>
+      <button id="theme-toggle" class="theme-toggle" type="button" title="{{ t.toggle_theme }}" aria-label="{{ t.toggle_theme }}"
+              data-label-system="{{ t.theme_system }}" data-label-light="{{ t.theme_light }}" data-label-dark="{{ t.theme_dark }}"><svg class="icon-auto" viewBox="0 0 16 16" aria-hidden="true"><circle cx="8" cy="8" r="6.25" fill="none" stroke="currentColor" stroke-width="1.5"/><path d="M8 1.75a6.25 6.25 0 0 0 0 12.5z" fill="currentColor"/></svg></button>
     </div>
   </header>
   <main>
