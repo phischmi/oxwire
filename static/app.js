@@ -12,10 +12,19 @@
     return window.matchMedia("(prefers-color-scheme: dark)").matches ? "dark" : "light";
   }
 
+  // The theme-color metas follow the system scheme; a theme picked with the
+  // toggle overrides them so the status bar matches the page.
+  var BAR = { light: "#ffffff", dark: "#171a21" };
+  function syncBar() {
+    if (!root.getAttribute("data-theme")) return;
+    var metas = document.querySelectorAll('meta[name="theme-color"]');
+    for (var i = 0; i < metas.length; i++) metas[i].setAttribute("content", BAR[current()]);
+  }
+
   document.addEventListener("DOMContentLoaded", function () {
     var btn = document.getElementById("theme-toggle");
     if (!btn) return;
-    var paint = function () { btn.textContent = current() === "dark" ? "☀︎" : "☾"; };
+    var paint = function () { btn.textContent = current() === "dark" ? "☀︎" : "☾"; syncBar(); };
     paint();
     btn.addEventListener("click", function () {
       var next = current() === "dark" ? "light" : "dark";
