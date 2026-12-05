@@ -153,6 +153,16 @@
   <p class="hint">{{ t.language_hint }}</p>
 </div>
 
+<div class="card">
+  <h2>{{ t.appearance }}</h2>
+  <div class="form-actions">
+    <button class="btn" type="button" data-theme-choice="system"><svg class="icon-auto" viewBox="0 0 16 16" aria-hidden="true"><circle cx="8" cy="8" r="6.25" fill="none" stroke="currentColor" stroke-width="1.5"/><path d="M8 1.75a6.25 6.25 0 0 0 0 12.5z" fill="currentColor"/></svg> {{ t.theme_system }}</button>
+    <button class="btn" type="button" data-theme-choice="light">☀︎ {{ t.theme_light }}</button>
+    <button class="btn" type="button" data-theme-choice="dark">☾ {{ t.theme_dark }}</button>
+  </div>
+  <p class="hint">{{ t.appearance_hint }}</p>
+</div>
+
 <div class="card danger">
   <h2>{{ t.maintenance }}</h2>
   <p class="small">{{ ack_all_text }}</p>

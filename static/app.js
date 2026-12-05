@@ -1,27 +1,79 @@
-// Theme handling (light / dark / system). Loaded in <head> to avoid flashing.
+// Theme handling: "system" (default) follows the device's light/dark
+// setting live, "light" and "dark" override it. Loaded in <head> to avoid
+// flashing.
 (function () {
   var KEY = "oxwire-theme";
+  var AUTO = '<svg class="icon-auto" viewBox="0 0 16 16" aria-hidden="true"><circle cx="8" cy="8" r="6.25" fill="none" stroke="currentColor" stroke-width="1.5"/><path d="M8 1.75a6.25 6.25 0 0 0 0 12.5z" fill="currentColor"/></svg>';
+  var ICON = { system: AUTO, light: "☀︎", dark: "☾" };
+  var BAR = { light: "#ffffff", dark: "#171a21" };
   var root = document.documentElement;
-  var stored = null;
-  try { stored = localStorage.getItem(KEY); } catch (e) {}
-  if (stored === "light" || stored === "dark") root.setAttribute("data-theme", stored);
+  var media = window.matchMedia("(prefers-color-scheme: dark)");
 
-  function current() {
-    var t = root.getAttribute("data-theme");
-    if (t) return t;
-    return window.matchMedia("(prefers-color-scheme: dark)").matches ? "dark" : "light";
+  function mode() {
+    var m = null;
+    try { m = localStorage.getItem(KEY); } catch (e) {}
+    return m === "light" || m === "dark" ? m : "system";
+  }
+  function effective(m) {
+    return m === "system" ? (media.matches ? "dark" : "light") : m;
   }
 
-  document.addEventListener("DOMContentLoaded", function () {
+  // The theme-color metas carry media queries for the system scheme; an
+  // explicit mode overrides both so the status bar matches the page.
+  function syncBar(m) {
+    var metas = document.querySelectorAll('meta[name="theme-color"]');
+    for (var i = 0; i < metas.length; i++) {
+      var meta = metas[i];
+      if (!meta.dataset.color) meta.dataset.color = meta.getAttribute("content");
+      meta.setAttribute("content", m === "system" ? meta.dataset.color : BAR[m]);
+    }
+  }
+
+  function apply(m) {
+    if (m === "system") root.removeAttribute("data-theme");
+    else root.setAttribute("data-theme", m);
+    syncBar(m);
     var btn = document.getElementById("theme-toggle");
-    if (!btn) return;
-    var paint = function () { btn.textContent = current() === "dark" ? "☀︎" : "☾"; };
-    paint();
-    btn.addEventListener("click", function () {
-      var next = current() === "dark" ? "light" : "dark";
-      root.setAttribute("data-theme", next);
-      try { localStorage.setItem(KEY, next); } catch (e) {}
-      paint();
+    if (btn) {
+      btn.innerHTML = ICON[m];
+      var label = btn.getAttribute("aria-label").split(":")[0] + ": " + (btn.dataset["label" + m.charAt(0).toUpperCase() + m.slice(1)] || m);
+      btn.title = label;
+      btn.setAttribute("aria-label", label);
+    }
+    var choices = document.querySelectorAll("[data-theme-choice]");
+    for (var i = 0; i < choices.length; i++) {
+      var on = choices[i].getAttribute("data-theme-choice") === m;
+      choices[i].classList.toggle("primary", on);
+      choices[i].setAttribute("aria-pressed", on ? "true" : "false");
+    }
+  }
+
+  function choose(m) {
+    try {
+      if (m === "system") localStorage.removeItem(KEY);
+      else localStorage.setItem(KEY, m);
+    } catch (e) {}
+    apply(m);
+  }
+
+  apply(mode());
+  // Switching the theme in another tab, or the device switching between day
+  // and night, updates this page too.
+  window.addEventListener("storage", function (e) { if (e.key === KEY) apply(mode()); });
+  if (media.addEventListener) media.addEventListener("change", function () { apply(mode()); });
+
+  document.addEventListener("DOMContentLoaded", function () {
+    apply(mode());
+    var btn = document.getElementById("theme-toggle");
+    if (btn) btn.addEventListener("click", function () {
+      // system -> the opposite of what the system shows -> the other one -> system
+      var m = mode(), sys = effective("system");
+      var other = sys === "dark" ? "light" : "dark";
+      choose(m === "system" ? other : m === other ? sys : "system");
+    });
+    document.addEventListener("click", function (e) {
+      var c = e.target.closest && e.target.closest("[data-theme-choice]");
+      if (c) choose(c.getAttribute("data-theme-choice"));
     });
   });
 })();
