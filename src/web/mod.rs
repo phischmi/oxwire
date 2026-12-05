@@ -198,8 +198,8 @@ async fn healthz(State(s): State<AppState>) -> Response {
     }
 }
 
-async fn static_file(axum::extract::Path(file): axum::extract::Path<String>) -> Response {
-    let (body, ctype): (&'static [u8], &str) = match file.as_str() {
+async fn static_file(axum::extract::Path(name): axum::extract::Path<String>) -> Response {
+    let (body, ctype): (&'static [u8], &str) = match name.as_str() {
         "app.css" => (
             include_bytes!("../../static/app.css"),
             "text/css; charset=utf-8",
@@ -230,10 +230,18 @@ async fn static_file(axum::extract::Path(file): axum::extract::Path<String>) -> 
         ),
         _ => return StatusCode::NOT_FOUND.into_response(),
     };
+    // Pages reference assets with ?v=<version>, so those can be cached for
+    // good. The manifest has a fixed URL that Chrome re-reads to update an
+    // installed app, so it must be revalidated.
+    let cache = if name == "manifest.webmanifest" {
+        "no-cache"
+    } else {
+        "public, max-age=604800, immutable"
+    };
     (
         [
             (header::CONTENT_TYPE, ctype),
-            (header::CACHE_CONTROL, "public, max-age=604800, immutable"),
+            (header::CACHE_CONTROL, cache),
         ],
         body,
     )

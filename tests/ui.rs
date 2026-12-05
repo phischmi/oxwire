@@ -80,6 +80,18 @@ async fn all_pages_render() {
             );
         }
     }
+    // Versioned assets are cached for good, the manifest is revalidated.
+    for (path, cache) in [
+        ("/static/app.css", "public, max-age=604800, immutable"),
+        ("/static/manifest.webmanifest", "no-cache"),
+    ] {
+        let resp = app
+            .clone()
+            .oneshot(Request::get(path).body(Body::empty()).unwrap())
+            .await
+            .unwrap();
+        assert_eq!(resp.headers()[header::CACHE_CONTROL], cache, "{path}");
+    }
     let resp = app
         .clone()
         .oneshot(Request::get("/feeds/999").body(Body::empty()).unwrap())
