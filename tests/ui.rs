@@ -80,6 +80,14 @@ async fn all_pages_render() {
             );
         }
     }
+    // Without a theme_color, Chrome draws the installed app's Android
+    // navigation bar in its own colour, which follows the phone's light/dark
+    // setting. With one, the bar keeps that single colour in both modes.
+    let manifest: serde_json::Value =
+        serde_json::from_str(include_str!("../static/manifest.webmanifest")).unwrap();
+    assert!(manifest.get("theme_color").is_none());
+    assert_eq!(manifest["id"], "/");
+
     // Versioned assets are cached for good, the manifest is revalidated.
     for (path, cache) in [
         ("/static/app.css", "public, max-age=604800, immutable"),
