@@ -36,7 +36,9 @@ pub const SOURCE_URL: &str = env!("CARGO_PKG_REPOSITORY");
 pub fn router(state: AppState, shutdown: CancellationToken) -> Router {
     let mcp_service = mcp::service(state.digest.clone(), &state.cfg, shutdown);
 
-    // Machine-facing endpoints: called by Claude's backend (no basic auth at the proxy).
+    // Machine-facing endpoints, called by Claude's backend and reader apps.
+    // They check their own credentials and need no UI sign-in, nor any proxy
+    // authentication in front of them.
     let mcp_routes =
         Router::new()
             .nest_service("/mcp", mcp_service)
@@ -121,8 +123,9 @@ pub fn router(state: AppState, shutdown: CancellationToken) -> Router {
         .with_state(state)
 }
 
-/// Reject cross-site state-changing requests to the UI. Browsers send cached
-/// basic-auth credentials with cross-site form posts, so this matters.
+/// Reject cross-site state-changing requests to the UI. The session cookie is
+/// SameSite=Lax, but with OXWIRE_UI_AUTH=proxy browsers attach cached proxy
+/// credentials to cross-site form posts, so this matters there.
 async fn csrf_guard(req: Request, next: Next) -> Response {
     let unsafe_method = !matches!(*req.method(), Method::GET | Method::HEAD | Method::OPTIONS);
     if unsafe_method {
