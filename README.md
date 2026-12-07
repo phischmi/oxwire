@@ -13,7 +13,7 @@ MCP server. In scheduled runs, the assistant sorts new articles into your topics
 the same story and sends back a structured digest. oxwire lays it out as cards with pictures and sources
 and publishes it in its web UI, as an Atom feed and as a feed in your reader app.
 
-![A digest in oxwire: stories grouped by topic, with pictures and source links](docs/screenshots/digest.png)
+![Demo: feeds arrive, Claude writes the digest over MCP, oxwire lays it out with pictures and sources](docs/demo.gif)
 
 - **Digest with pictures:** headlines, a few sentences per story, source links. Pictures come from the
   articles, or from the article page if the feed has none.
@@ -27,12 +27,12 @@ and publishes it in its web UI, as an Atom feed and as a feed in your reader app
 
 <table>
   <tr>
-    <td width="40%"><img src="docs/screenshots/dashboard.png" alt="Dashboard with pending and unread counts and the latest digest"></td>
+    <td width="40%"><img src="docs/screenshots/digest.png" alt="A digest: stories grouped by topic, with pictures and source links"></td>
     <td width="40%"><img src="docs/screenshots/articles.png" alt="Article list with previews and read, star and original actions"></td>
     <td width="20%"><img src="docs/screenshots/digest-mobile-dark.png" alt="The digest on a phone in dark mode"></td>
   </tr>
   <tr>
-    <td align="center">Dashboard</td>
+    <td align="center">Digest</td>
     <td align="center">Reading</td>
     <td align="center">Mobile, dark mode</td>
   </tr>
@@ -75,14 +75,47 @@ A digest is structured; oxwire does the layout:
 Articles that stay pending for too long (3 days by default) are acknowledged automatically, so an outage
 does not pile up forever.
 
+## Requirements
+
+- **Docker** on a machine that is always on (amd64 or arm64).
+- **A public HTTPS address.** Claude connects to oxwire from Anthropic's servers, not from your
+  network, so `https://<your-host>/mcp` must be reachable from the internet: through a reverse proxy
+  with a certificate (Traefik, Caddy, nginx, …) or a tunnel such as Cloudflare Tunnel. The web UI has
+  its own sign-in, the MCP endpoint uses OAuth, and the reader API has its own password.
+- **For automatic digests, a Claude plan with custom connectors and scheduled tasks.** Any other MCP
+  client works too, but then you start the digest runs yourself.
+
 ## Setup
 
 1. Copy `docker-compose.yml` and `.env.example` (as `.env`), set `OXWIRE_HOST` and start:
    ```bash
    docker compose up -d
    ```
-   The compose file assumes Traefik; any reverse proxy with HTTPS on port 443 works. All other
-   options are documented in `.env.example`.
+   The compose file is set up for Traefik. All other options are documented in `.env.example`.
+
+   <details>
+   <summary>Without Traefik (Caddy, nginx, Cloudflare Tunnel, …)</summary>
+
+   Publish the port on localhost and point your proxy or tunnel at `http://127.0.0.1:8080`:
+
+   ```yaml
+   services:
+     oxwire:
+       image: ghcr.io/phischmi/oxwire:latest
+       restart: unless-stopped
+       environment:
+         OXWIRE_PUBLIC_URL: https://news.example.com   # the address you open in the browser
+       ports:
+         - "127.0.0.1:8080:8080"
+       volumes:
+         - oxwire-data:/data
+   volumes:
+     oxwire-data:
+   ```
+
+   With Caddy, for example: `news.example.com { reverse_proxy 127.0.0.1:8080 }`. Further options can
+   go into `environment` or an `env_file`, see `.env.example`.
+   </details>
 2. Open `https://<OXWIRE_HOST>` and set a password using the setup code from the log
    (`docker compose logs oxwire | grep -i setup`).
 3. Add topics with clear descriptions (the assistant sorts by them) and your feeds – a website address
