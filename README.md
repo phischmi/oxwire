@@ -80,10 +80,11 @@ does not pile up forever.
 
 **Docker** on a machine that is always on (amd64 or arm64), and one of two ways to Claude:
 
-- **Claude API** ([setup](#digests-via-the-claude-api)): an API key from the Claude Console. oxwire
+- **Claude API** ([setup](#digests-via-an-api)): an API key from the Claude Console. oxwire
   writes the digests itself at fixed times. A machine in your home network is enough; no public
   address is needed. Billed per token, separately from a Claude subscription: roughly US$0.10 per
-  digest with Claude Sonnet 5.5.
+  digest with Claude Sonnet 5.5. Instead of Claude, any **OpenAI-compatible API** works the same
+  way: OpenAI, or a local model through Ollama or LM Studio.
 - **MCP** ([setup](#connect-claude-over-mcp)): a Claude plan with custom connectors and scheduled
   tasks, and **a public HTTPS address**. Claude connects to oxwire from Anthropic's servers, not from
   your network, so `https://<your-host>/mcp` must be reachable from the internet: through a reverse
@@ -134,7 +135,7 @@ password.
 Update with `docker compose pull && docker compose up -d`; database migrations run on start.
 Forgot the password? `docker compose exec oxwire /oxwire reset-password`.
 
-## Digests via the Claude API
+## Digests via an API
 
 1. Create an API key in the [Claude Console](https://platform.claude.com/) and add it to `.env`:
    ```
@@ -159,6 +160,16 @@ dashboard shows the next run, the result of the last one and the estimated cost 
 
 ¹ 150 articles with teasers, about 30,000 input and 4,000 output tokens, at list prices. With full
 text, considerably more.
+
+**OpenAI-compatible APIs.** Set `OXWIRE_OPENAI_API_KEY` for OpenAI, or `OXWIRE_OPENAI_BASE_URL` for
+another server, e.g. `http://ollama:11434/v1` for Ollama (no key needed) or
+`https://openrouter.ai/api/v1` with a key. Under *Settings → Digest via API*, enter the model name
+as the server knows it (`gpt-5-mini`, `llama3.3`, …); with both APIs configured, you choose which
+one writes. oxwire asks for a strict JSON answer; for these models the dashboard shows tokens, not
+cost. Local models need a large context window: 150 articles are about 30,000 tokens, while Ollama
+uses a much smaller window by default. Raise it on the Ollama server (`OLLAMA_CONTEXT_LENGTH=32768`)
+or lower the batch limit under *Settings*, otherwise articles are cut off. Small models also sort and
+merge noticeably worse than Claude.
 
 ## Connect Claude over MCP
 

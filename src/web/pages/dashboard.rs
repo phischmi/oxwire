@@ -116,13 +116,37 @@ async fn api_card(s: &AppState, lang: Lang, now: i64) -> AppResult<Option<ApiCar
         .iter()
         .map(|(m, _, i, o)| crate::llm::cost(m, *i, *o))
         .sum();
-    let money = super::settings::money(lang, usd);
-    let month = match (lang, runs) {
-        (Lang::De, 1) => format!("Diesen Monat: {money} (geschätzt, 1 Lauf)"),
-        (Lang::De, n) => format!("Diesen Monat: {money} (geschätzt, {n} Läufe)"),
-        (Lang::En, 1) => format!("This month: {money} (estimated, 1 run)"),
-        (Lang::En, n) => format!("This month: {money} (estimated, {n} runs)"),
+    // Models without a known price (OpenAI-compatible API): tokens only.
+    let tokens: i64 = usage
+        .iter()
+        .filter(|(m, ..)| crate::llm::model_info(m).is_none())
+        .map(|(_, _, i, o)| i + o)
+        .sum();
+    let has_priced = usage
+        .iter()
+        .any(|(m, ..)| crate::llm::model_info(m).is_some());
+    let mut parts = Vec::new();
+    if has_priced || tokens == 0 {
+        parts.push(format!(
+            "{} {}",
+            super::settings::money(lang, usd),
+            lang.pick("(geschätzt)", "(estimated)")
+        ));
+    }
+    if tokens > 0 {
+        parts.push(format!("{} Tokens", group_thousands(tokens, lang)));
+    }
+    let runs = match (lang, runs) {
+        (Lang::De, 1) => "1 Lauf".to_string(),
+        (Lang::De, n) => format!("{n} Läufe"),
+        (Lang::En, 1) => "1 run".to_string(),
+        (Lang::En, n) => format!("{n} runs"),
     };
+    let month = format!(
+        "{}: {} · {runs}",
+        lang.pick("Diesen Monat", "This month"),
+        parts.join(" + ")
+    );
     Ok(Some(ApiCardVm {
         class,
         headline,
@@ -134,11 +158,25 @@ async fn api_card(s: &AppState, lang: Lang, now: i64) -> AppResult<Option<ApiCar
     }))
 }
 
+/// 1234567 → "1.234.567" / "1,234,567"
+fn group_thousands(n: i64, lang: Lang) -> String {
+    let sep = lang.pick(".", ",");
+    let digits = n.abs().to_string();
+    let mut out = String::new();
+    for (i, c) in digits.chars().enumerate() {
+        if i > 0 && (digits.len() - i).is_multiple_of(3) {
+            out.push_str(sep);
+        }
+        out.push(c);
+    }
+    if n < 0 { format!("-{out}") } else { out }
+}
+
 pub(super) async fn api_digest_run(State(s): State<AppState>, lang: Lang) -> AppResult<Response> {
     if !s.api.configured() {
         return Ok(redirect_err(
             "/",
-            lang.pick("Kein API-Schlüssel eingerichtet.", "No API key set up."),
+            lang.pick("Keine API eingerichtet.", "No API set up."),
         ));
     }
     if !s.api.spawn_manual() {

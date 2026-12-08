@@ -20,7 +20,7 @@ use oxwire::{
     app::AppState,
     config::{Config, Secret},
     db,
-    llm::{ApiSettings, DigestRunner, Trigger},
+    llm::{ApiSettings, DigestRunner, Provider, Trigger},
 };
 use serde_json::{Value, json};
 use tokio_util::sync::CancellationToken;
@@ -63,6 +63,7 @@ async fn mock_api(t: &common::TestDb) -> (Mock, Arc<Config>) {
     let mock = Mock::default();
     let app = Router::new()
         .route("/v1/messages", post(messages))
+        .route("/v1/chat/completions", post(messages))
         .with_state(mock.clone());
     let listener = tokio::net::TcpListener::bind("127.0.0.1:0").await.unwrap();
     let addr = listener.local_addr().unwrap();
@@ -70,7 +71,41 @@ async fn mock_api(t: &common::TestDb) -> (Mock, Arc<Config>) {
     let mut cfg = (*t.cfg).clone();
     cfg.anthropic_api_key = Some(Secret("sk-ant-test".into()));
     cfg.anthropic_base_url = format!("http://{addr}");
+    cfg.openai_base_url = Some(format!("http://{addr}/v1"));
     (mock, Arc::new(cfg))
+}
+
+/// Only the OpenAI-compatible API, as with a local server: no Claude key.
+async fn mock_openai(t: &common::TestDb, key: Option<&str>) -> (Mock, Arc<Config>) {
+    let (mock, cfg) = mock_api(t).await;
+    let mut cfg = (*cfg).clone();
+    cfg.anthropic_api_key = None;
+    cfg.openai_api_key = key.map(|k| Secret(k.into()));
+    (mock, Arc::new(cfg))
+}
+
+async fn use_openai(t: &common::TestDb, cfg: &Config, model: &str) {
+    ApiSettings {
+        enabled: true,
+        times: oxwire::llm::parse_times("07:00").unwrap(),
+        provider: Provider::OpenAi,
+        model: oxwire::llm::DEFAULT_MODEL.into(),
+        openai_model: model.into(),
+        lang: Some(oxwire::web::i18n::Lang::En),
+    }
+    .save(&t.db, cfg.timezone)
+    .await
+    .unwrap();
+}
+
+/// A Chat Completions answer with `content`.
+fn openai_reply(content: &str) -> Value {
+    json!({
+        "id": "chatcmpl-test",
+        "object": "chat.completion",
+        "choices": [{"index": 0, "message": {"role": "assistant", "content": content}, "finish_reason": "stop"}],
+        "usage": {"prompt_tokens": 900, "completion_tokens": 250, "total_tokens": 1150}
+    })
 }
 
 fn runner(t: &common::TestDb, cfg: &Arc<Config>) -> DigestRunner {
@@ -273,7 +308,9 @@ async fn model_and_language_come_from_the_settings() {
     ApiSettings {
         enabled: true,
         times: oxwire::llm::parse_times("07:00").unwrap(),
+        provider: Provider::Anthropic,
         model: "claude-haiku-5-5".into(),
+        openai_model: String::new(),
         lang: Some(oxwire::web::i18n::Lang::De),
     }
     .save(&t.db, cfg.timezone)
@@ -377,4 +414,139 @@ async fn without_a_key_the_settings_explain_the_setup() {
         assert_eq!(html.contains("OXWIRE_ANTHROPIC_API_KEY"), expect, "{path}");
         assert!(!html.contains("/api-digest/run"), "{path}");
     }
+}
+
+#[tokio::test]
+async fn an_openai_compatible_api_writes_the_digest() {
+    let t = common::setup().await;
+    let (mock, cfg) = mock_openai(&t, Some("sk-openai-test")).await;
+    use_openai(&t, &cfg, "gpt-test").await;
+    let feed = common::add_feed(&t.db, "https://news.example/feed").await;
+    let ids = common::add_articles(&t.db, feed, "Artikel", 2).await;
+    // Local models like to wrap the JSON in a code fence.
+    mock.answer(
+        200,
+        openai_reply(&format!("```json\n{}\n```", story_digest(&ids))),
+    );
+
+    let report = runner(&t, &cfg)
+        .run(Trigger::Manual)
+        .await
+        .unwrap()
+        .unwrap();
+    assert_eq!(report.status, "ok", "{report:?}");
+    assert_eq!(open_count(&t.db).await, 0);
+
+    let (headers, body) = &mock.requests()[0];
+    assert_eq!(headers["authorization"], "Bearer sk-openai-test");
+    assert!(headers.get("x-api-key").is_none());
+    assert_eq!(body["model"], "gpt-test");
+    assert_eq!(body["messages"][0]["role"], "system");
+    assert_eq!(body["messages"][1]["role"], "user");
+    assert_eq!(body["response_format"]["type"], "json_schema");
+    assert_eq!(body["response_format"]["json_schema"]["strict"], true);
+
+    let run = db::api_runs::last(&t.db).await.unwrap().unwrap();
+    assert_eq!(
+        (run.model.as_str(), run.input_tokens, run.output_tokens),
+        ("gpt-test", 900, 250)
+    );
+}
+
+#[tokio::test]
+async fn a_local_server_needs_no_key_but_a_model_name() {
+    let t = common::setup().await;
+    let (mock, cfg) = mock_openai(&t, None).await;
+    let feed = common::add_feed(&t.db, "https://news.example/feed").await;
+    let ids = common::add_articles(&t.db, feed, "Artikel", 1).await;
+
+    // No model name yet: the run fails without a request.
+    use_openai(&t, &cfg, "").await;
+    let report = runner(&t, &cfg)
+        .run(Trigger::Manual)
+        .await
+        .unwrap()
+        .unwrap();
+    assert_eq!(report.status, "error");
+    assert!(report.error.unwrap().contains("model name"));
+    assert!(mock.requests().is_empty());
+
+    use_openai(&t, &cfg, "llama3.3").await;
+    mock.answer(200, openai_reply(&story_digest(&ids).to_string()));
+    let report = runner(&t, &cfg)
+        .run(Trigger::Manual)
+        .await
+        .unwrap()
+        .unwrap();
+    assert_eq!(report.status, "ok", "{report:?}");
+    assert!(mock.requests()[0].0.get("authorization").is_none());
+}
+
+#[tokio::test]
+async fn an_openai_refusal_leaves_the_articles_open() {
+    let t = common::setup().await;
+    let (mock, cfg) = mock_openai(&t, Some("sk-openai-test")).await;
+    use_openai(&t, &cfg, "gpt-test").await;
+    let feed = common::add_feed(&t.db, "https://news.example/feed").await;
+    common::add_articles(&t.db, feed, "Artikel", 1).await;
+    mock.answer(
+        200,
+        json!({
+            "choices": [{"index": 0, "message": {"role": "assistant", "content": null, "refusal": "I can't help with that."}, "finish_reason": "stop"}],
+            "usage": {"prompt_tokens": 100, "completion_tokens": 5}
+        }),
+    );
+    let report = runner(&t, &cfg)
+        .run(Trigger::Manual)
+        .await
+        .unwrap()
+        .unwrap();
+    assert_eq!(report.status, "error");
+    assert!(report.error.unwrap().contains("can't help"));
+    assert_eq!(open_count(&t.db).await, 1);
+}
+
+#[tokio::test]
+async fn the_dashboard_shows_tokens_for_models_without_a_price() {
+    let t = common::setup().await;
+    let (mock, cfg) = mock_openai(&t, Some("sk-openai-test")).await;
+    use_openai(&t, &cfg, "gpt-test").await;
+    let feed = common::add_feed(&t.db, "https://news.example/feed").await;
+    let ids = common::add_articles(&t.db, feed, "Artikel", 1).await;
+    mock.answer(200, openai_reply(&story_digest(&ids).to_string()));
+    runner(&t, &cfg).run(Trigger::Manual).await.unwrap();
+
+    let app = oxwire::web::router(
+        AppState::new(t.db.clone(), cfg.clone()).unwrap(),
+        CancellationToken::new(),
+    );
+    let resp = app
+        .clone()
+        .oneshot(
+            Request::get("/")
+                .header("accept-language", "en")
+                .body(Body::empty())
+                .unwrap(),
+        )
+        .await
+        .unwrap();
+    let b = axum::body::to_bytes(resp.into_body(), 4 << 20)
+        .await
+        .unwrap();
+    let html = String::from_utf8_lossy(&b);
+    assert!(html.contains("1,150 Tokens"), "{html}");
+    assert!(!html.contains("estimated"));
+
+    // Only the OpenAI-compatible API: no provider choice, a model name field.
+    let resp = app
+        .oneshot(Request::get("/settings").body(Body::empty()).unwrap())
+        .await
+        .unwrap();
+    let b = axum::body::to_bytes(resp.into_body(), 4 << 20)
+        .await
+        .unwrap();
+    let html = String::from_utf8_lossy(&b);
+    assert!(html.contains("name=\"openai_model\" type=\"text\" value=\"gpt-test\""));
+    assert!(!html.contains("name=\"model\""));
+    assert!(!html.contains("type=\"radio\" name=\"provider\""));
 }

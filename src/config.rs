@@ -60,6 +60,11 @@ pub struct Config {
     /// Base URL of the Claude API, without trailing slash. Only changed for
     /// tests or an API gateway.
     pub anthropic_base_url: String,
+    /// Key for an OpenAI-compatible API (not needed for local servers).
+    pub openai_api_key: Option<Secret>,
+    /// Base URL of an OpenAI-compatible API including `/v1`, e.g.
+    /// `http://ollama:11434/v1`. Unset: OpenAI itself, if a key is set.
+    pub openai_base_url: Option<String>,
 }
 
 /// A credential that never shows up in `Debug` output or logs.
@@ -204,6 +209,9 @@ impl Config {
                 .unwrap_or_else(|| "https://api.anthropic.com".into())
                 .trim_end_matches('/')
                 .to_string(),
+            openai_api_key: var("OXWIRE_OPENAI_API_KEY").map(Secret),
+            openai_base_url: var("OXWIRE_OPENAI_BASE_URL")
+                .map(|u| u.trim_end_matches('/').to_string()),
         })
     }
 
@@ -242,6 +250,8 @@ impl Config {
             ui_auth: UiAuth::Proxy,
             anthropic_api_key: None,
             anthropic_base_url: "http://127.0.0.1:9".into(),
+            openai_api_key: None,
+            openai_base_url: None,
         }
     }
 

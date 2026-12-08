@@ -1,4 +1,5 @@
-//! Digests written by oxwire itself through the Claude API, at fixed times.
+//! Digests written by oxwire itself through an LLM API, at fixed times: the
+//! Claude API, or any OpenAI-compatible API (OpenAI, Ollama, LM Studio, …).
 //!
 //! This is the alternative to the MCP workflow: no public address, no Claude
 //! app and no scheduled task are needed, only an API key. A run takes a batch
@@ -7,6 +8,8 @@
 //! [`DigestService::ack_batch`], so both paths produce the same digests.
 
 pub mod anthropic;
+pub mod http;
+pub mod openai;
 
 use std::sync::Arc;
 
@@ -18,7 +21,7 @@ use tokio::sync::Mutex;
 use tokio_util::sync::CancellationToken;
 use tracing::{info, warn};
 
-use self::anthropic::{ApiError, Client, Request, Usage};
+use self::http::{ApiError, Http};
 use crate::{
     config::Config,
     db::{self, Db, api_runs},
@@ -76,9 +79,6 @@ pub fn cost(model: &str, input: i64, output: i64) -> f64 {
     })
 }
 
-/// How hard the model thinks. Writing a digest is sorting and summarising,
-/// not a hard problem.
-const EFFORT: &str = "medium";
 /// Batches per run at most, if more articles are pending than fit in one.
 const MAX_BATCHES_PER_RUN: usize = 3;
 /// Attempts per batch (an answer oxwire cannot use is sent back once more).
@@ -94,17 +94,58 @@ const KEEP_RUNS_DAYS: i64 = 400;
 const KEY_ENABLED: &str = "api_enabled";
 const KEY_TIMES: &str = "api_times";
 const KEY_MODEL: &str = "api_model";
+const KEY_PROVIDER: &str = "api_provider";
+const KEY_OPENAI_MODEL: &str = "api_openai_model";
 const KEY_LANG: &str = "api_lang";
 /// Last scheduled time that was handled, as `YYYY-MM-DD HH:MM` (local).
 const META_LAST_SLOT: &str = "api_last_slot";
+
+/// Which API writes the digests.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Default)]
+pub enum Provider {
+    #[default]
+    Anthropic,
+    OpenAi,
+}
+
+impl Provider {
+    pub fn as_str(self) -> &'static str {
+        match self {
+            Provider::Anthropic => "anthropic",
+            Provider::OpenAi => "openai",
+        }
+    }
+
+    pub fn parse(s: &str) -> Option<Self> {
+        match s {
+            "anthropic" => Some(Provider::Anthropic),
+            "openai" => Some(Provider::OpenAi),
+            _ => None,
+        }
+    }
+}
 
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct ApiSettings {
     pub enabled: bool,
     pub times: Vec<NaiveTime>,
+    pub provider: Provider,
+    /// Claude model (one of [`MODELS`]).
     pub model: String,
+    /// Model name for the OpenAI-compatible API, as the server calls it.
+    pub openai_model: String,
     /// Language of the digest; unset until the settings were saved once.
     pub lang: Option<Lang>,
+}
+
+impl ApiSettings {
+    /// The model of the chosen provider.
+    pub fn active_model(&self) -> &str {
+        match self.provider {
+            Provider::Anthropic => &self.model,
+            Provider::OpenAi => &self.openai_model,
+        }
+    }
 }
 
 impl ApiSettings {
@@ -119,6 +160,8 @@ impl ApiSettings {
             } else {
                 DEFAULT_MODEL.into()
             },
+            provider: Provider::parse(&get(KEY_PROVIDER).await?).unwrap_or_default(),
+            openai_model: get(KEY_OPENAI_MODEL).await?,
             lang: match get(KEY_LANG).await?.as_str() {
                 "de" => Some(Lang::De),
                 "en" => Some(Lang::En),
@@ -134,6 +177,8 @@ impl ApiSettings {
         set(KEY_ENABLED, if self.enabled { "1" } else { "0" }.into()).await?;
         set(KEY_TIMES, format_times(&self.times)).await?;
         set(KEY_MODEL, self.model.clone()).await?;
+        set(KEY_PROVIDER, self.provider.as_str().into()).await?;
+        set(KEY_OPENAI_MODEL, self.openai_model.trim().into()).await?;
         set(KEY_LANG, self.lang.unwrap_or_default().code().into()).await?;
         db::settings::set_meta(
             db,
@@ -305,6 +350,60 @@ struct Payload<'a> {
 }
 
 // ---------------------------------------------------------------------------
+// Providers
+
+/// One digest request, the same for every provider.
+pub struct Request<'a> {
+    pub model: &'a str,
+    pub system: &'a str,
+    pub user: &'a str,
+    pub schema: &'a Value,
+}
+
+/// How the answer ended.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub enum Stop {
+    Done,
+    /// Cut off at the output limit.
+    Length,
+    /// The model declined, with a category or reason if given.
+    Refusal(Option<String>),
+}
+
+#[derive(Debug, Clone)]
+pub struct Completion {
+    pub text: String,
+    pub stop: Stop,
+    pub input_tokens: i64,
+    pub output_tokens: i64,
+}
+
+#[derive(Clone)]
+enum Backend {
+    Anthropic(anthropic::Client),
+    OpenAi(openai::Client),
+}
+
+impl Backend {
+    async fn complete(&self, r: &Request<'_>) -> Result<Completion, ApiError> {
+        match self {
+            Backend::Anthropic(c) => c.complete(r).await,
+            Backend::OpenAi(c) => c.complete(r).await,
+        }
+    }
+}
+
+/// The JSON object in an answer: local models sometimes wrap it in a code
+/// fence or add a sentence around it.
+fn extract_json(text: &str) -> &str {
+    let t = text.trim();
+    match (t.find('{'), t.rfind('}')) {
+        (Some(a), Some(b)) if a < b => &t[a..=b],
+        _ => t,
+    }
+}
+
+// ---------------------------------------------------------------------------
 // Runner
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -336,15 +435,18 @@ pub struct RunReport {
 pub struct DigestRunner {
     digest: DigestService,
     cfg: Arc<Config>,
-    client: Option<Client>,
+    anthropic: Option<anthropic::Client>,
+    openai: Option<openai::Client>,
     /// Held while a run is going on; a second one is not started.
     busy: Arc<Mutex<()>>,
 }
 
 impl DigestRunner {
     pub fn new(digest: DigestService, cfg: Arc<Config>) -> Result<Self> {
+        let http = Http::new(&cfg.user_agent)?;
         Ok(Self {
-            client: Client::new(&cfg)?,
+            anthropic: anthropic::Client::new(&cfg, http.clone()),
+            openai: openai::Client::new(&cfg, http),
             digest,
             cfg,
             busy: Arc::default(),
@@ -353,13 +455,39 @@ impl DigestRunner {
 
     /// Shorter waits between API retries (tests).
     pub fn with_retry_delays(mut self, delays: Vec<std::time::Duration>) -> Self {
-        self.client = self.client.map(|c| c.with_retry_delays(delays));
+        let http = Http::new(&self.cfg.user_agent)
+            .expect("http client")
+            .with_retry_delays(delays);
+        self.anthropic = self.anthropic.map(|c| c.with_http(http.clone()));
+        self.openai = self.openai.map(|c| c.with_http(http));
         self
     }
 
-    /// An API key is configured.
+    /// Some API is configured.
     pub fn configured(&self) -> bool {
-        self.client.is_some()
+        self.anthropic.is_some() || self.openai.is_some()
+    }
+
+    /// Which providers are configured: (Claude, OpenAI-compatible).
+    pub fn providers(&self) -> (bool, bool) {
+        (self.anthropic.is_some(), self.openai.is_some())
+    }
+
+    /// The configured backend for the chosen provider, or the other one if
+    /// only that is configured.
+    fn backend(&self, st: &ApiSettings) -> Option<(Backend, String)> {
+        let claude = self
+            .anthropic
+            .clone()
+            .map(|c| (Backend::Anthropic(c), st.model.clone()));
+        let openai = self
+            .openai
+            .clone()
+            .map(|c| (Backend::OpenAi(c), st.openai_model.trim().to_string()));
+        match st.provider {
+            Provider::Anthropic => claude.or(openai),
+            Provider::OpenAi => openai.or(claude),
+        }
     }
 
     pub fn is_running(&self) -> bool {
@@ -388,23 +516,35 @@ impl DigestRunner {
     /// Write digests for the pending articles. `None` if a run is already
     /// going on.
     pub async fn run(&self, trigger: Trigger) -> Result<Option<RunReport>> {
-        let Some(client) = &self.client else {
-            bail!("no API key configured (OXWIRE_ANTHROPIC_API_KEY)");
-        };
         let Ok(_guard) = self.busy.try_lock() else {
             return Ok(None);
         };
         let db = self.digest.db();
         let st = self.settings().await?;
-        let run_id = api_runs::start(db, trigger.as_str(), &st.model).await?;
-        info!(trigger = trigger.as_str(), model = %st.model, "API digest run started");
+        let Some((backend, model)) = self.backend(&st) else {
+            bail!("no API configured (OXWIRE_ANTHROPIC_API_KEY or OXWIRE_OPENAI_API_KEY)");
+        };
+        let run_id = api_runs::start(db, trigger.as_str(), &model).await?;
+        info!(trigger = trigger.as_str(), %model, "API digest run started");
 
-        let mut usage = Usage::default();
+        let mut usage = (0i64, 0i64);
         let mut digests = 0;
         let mut digest_id = None;
         let mut result = Ok(());
         for _ in 0..MAX_BATCHES_PER_RUN {
-            match self.one_batch(client, &st, &mut usage).await {
+            let r = if model.is_empty() {
+                // Checked here, so a run with nothing pending stays free and quiet.
+                match self.digest.count_pending().await {
+                    Ok(0) => Ok(None),
+                    Ok(_) => Err(anyhow::anyhow!(
+                        "no model name set for the OpenAI-compatible API (Settings)"
+                    )),
+                    Err(e) => Err(e),
+                }
+            } else {
+                self.one_batch(&backend, &model, &st, &mut usage).await
+            };
+            match r {
                 Ok(None) => break,
                 Ok(Some((id, remaining))) => {
                     digests += 1;
@@ -433,8 +573,8 @@ impl DigestRunner {
                 status,
                 digests,
                 digest_id,
-                input_tokens: usage.input_tokens,
-                output_tokens: usage.output_tokens,
+                input_tokens: usage.0,
+                output_tokens: usage.1,
                 error: error.as_deref(),
             },
         )
@@ -443,8 +583,8 @@ impl DigestRunner {
             None => info!(
                 status,
                 digests,
-                input_tokens = usage.input_tokens,
-                output_tokens = usage.output_tokens,
+                input_tokens = usage.0,
+                output_tokens = usage.1,
                 "API digest run done"
             ),
             Some(e) => warn!(error = %e, digests, "API digest run failed"),
@@ -461,9 +601,10 @@ impl DigestRunner {
     /// articles that did not fit, or `None` if nothing is pending.
     async fn one_batch(
         &self,
-        client: &Client,
+        backend: &Backend,
+        model: &str,
         st: &ApiSettings,
-        usage: &mut Usage,
+        usage: &mut (i64, i64),
     ) -> Result<Option<(Option<i64>, i64)>> {
         let mut batch = self.digest.create_batch(None).await?;
         let Some(mut batch_id) = batch.batch_id.clone() else {
@@ -474,7 +615,6 @@ impl DigestRunner {
         let recent = self.digest.recent_digests().await?;
         let system = system_prompt(st.lang.unwrap_or(Lang::En));
         let schema = digest_schema();
-        let fallbacks = model_info(&st.model).is_some_and(|m| m.fallbacks);
         let mut note: Option<String> = None;
         let mut last_problem = String::new();
 
@@ -489,28 +629,24 @@ impl DigestRunner {
                 user.push_str("\n\n");
                 user.push_str(n);
             }
-            let resp = client
-                .create(&Request {
-                    model: &st.model,
+            let resp = backend
+                .complete(&Request {
+                    model,
                     system: &system,
                     user: &user,
                     schema: &schema,
-                    effort: EFFORT,
-                    fallbacks,
                 })
                 .await
                 .map_err(|e: ApiError| anyhow::Error::new(e))?;
-            usage.input_tokens += resp.usage.input();
-            usage.output_tokens += resp.usage.output_tokens;
+            usage.0 += resp.input_tokens;
+            usage.1 += resp.output_tokens;
 
-            match resp.stop_reason.as_deref() {
-                Some("refusal") => bail!(
-                    "Claude declined to write this digest{}",
-                    resp.refusal_category()
-                        .map(|c| format!(" (category: {c})"))
-                        .unwrap_or_default()
+            match &resp.stop {
+                Stop::Refusal(why) => bail!(
+                    "the model declined to write this digest{}",
+                    why.as_ref().map(|c| format!(" ({c})")).unwrap_or_default()
                 ),
-                Some("max_tokens") => {
+                Stop::Length => {
                     // Too many articles for one answer: try again with half.
                     let half = (batch.batch_size as i64 / 2).max(1);
                     warn!(
@@ -526,10 +662,10 @@ impl DigestRunner {
                     note = None;
                     continue;
                 }
-                _ => {}
+                Stop::Done => {}
             }
 
-            let input: DigestInput = match serde_json::from_str(resp.text().trim()) {
+            let input: DigestInput = match serde_json::from_str(extract_json(&resp.text)) {
                 Ok(i) => i,
                 Err(e) => {
                     warn!(attempt, error = %e, "digest answer is not valid JSON");

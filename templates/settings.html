@@ -60,19 +60,41 @@
         <div class="hint">{{ t.api_times_hint }}</div>
       </div>
       <div>
-        <label for="api-model">{{ t.api_model_label }}</label>
-        <select id="api-model" name="model">
-          {% for m in api_models %}<option value="{{ m.id }}" {% if m.selected %}selected{% endif %}>{{ m.label }}</option>{% endfor %}
-        </select>
-        <div class="hint">{{ t.api_model_hint }}</div>
-      </div>
-      <div>
         <label for="api-lang">{{ t.api_lang_label }}</label>
         <select id="api-lang" name="lang">
           <option value="de" {% if api_lang == "de" %}selected{% endif %}>Deutsch</option>
           <option value="en" {% if api_lang == "en" %}selected{% endif %}>English</option>
         </select>
       </div>
+    </div>
+    {% if api_has_claude && api_has_openai %}
+    <div class="form-row">
+      <label>{{ t.api_provider_label }}</label>
+      <label class="check"><input type="radio" name="provider" value="anthropic" {% if api_provider == "anthropic" %}checked{% endif %}> {{ t.api_provider_claude }}</label>
+      <label class="check"><input type="radio" name="provider" value="openai" {% if api_provider == "openai" %}checked{% endif %}> {{ t.api_provider_openai }}</label>
+    </div>
+    {% else if api_has_claude %}
+    <input type="hidden" name="provider" value="anthropic">
+    {% else %}
+    <input type="hidden" name="provider" value="openai">
+    {% endif %}
+    <div class="form-grid">
+      {% if api_has_claude %}
+      <div>
+        <label for="api-model">{{ t.api_model_label }}{% if api_has_openai %} ({{ t.api_provider_claude }}){% endif %}</label>
+        <select id="api-model" name="model">
+          {% for m in api_models %}<option value="{{ m.id }}" {% if m.selected %}selected{% endif %}>{{ m.label }}</option>{% endfor %}
+        </select>
+        <div class="hint">{{ t.api_model_hint }}</div>
+      </div>
+      {% endif %}
+      {% if api_has_openai %}
+      <div>
+        <label for="api-openai-model">{{ t.api_model_label }}{% if api_has_claude %} ({{ t.api_provider_openai }}){% endif %}</label>
+        <input id="api-openai-model" name="openai_model" type="text" value="{{ api_openai_model }}" placeholder="gpt-5-mini, llama3.3, …" maxlength="100" autocomplete="off">
+        <div class="hint">{{ t.api_openai_model_hint }} <code class="mono break">{{ api_openai_base }}</code></div>
+      </div>
+      {% endif %}
     </div>
     <div class="form-actions"><button class="primary" type="submit">{{ t.save }}</button></div>
   </form>

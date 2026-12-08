@@ -1,15 +1,16 @@
-//! Minimal client for the Claude Messages API.
+//! Claude Messages API.
 //!
 //! There is no official Anthropic SDK for Rust, so this speaks the HTTP API
-//! directly through reqwest: one request with a JSON-schema output format,
-//! retries for temporary failures, and the parts of the response oxwire needs.
-
-use std::time::Duration;
+//! directly: one request with a JSON-schema output format and the parts of
+//! the response oxwire needs.
 
 use serde::Deserialize;
 use serde_json::{Value, json};
-use tracing::warn;
 
+use super::{
+    Completion, Request, Stop,
+    http::{ApiError, Http},
+};
 use crate::config::Config;
 
 pub const API_VERSION: &str = "2026-10-21";
@@ -18,42 +19,31 @@ pub const API_VERSION: &str = "2026-10-21";
 const FALLBACK_BETA: &str = "server-side-fallback-2026-07-01";
 /// Room for thinking plus a long digest.
 const MAX_TOKENS: u32 = 32_000;
-/// A digest is written in one request; give it time.
-const TIMEOUT: Duration = Duration::from_secs(600);
+/// How hard the model thinks. Writing a digest is sorting and summarising,
+/// not a hard problem.
+const EFFORT: &str = "medium";
 
 #[derive(Clone)]
 pub struct Client {
-    http: reqwest::Client,
+    http: Http,
     url: String,
     key: String,
-    retry_delays: Vec<Duration>,
-}
-
-/// One digest request.
-pub struct Request<'a> {
-    pub model: &'a str,
-    pub system: &'a str,
-    pub user: &'a str,
-    pub schema: &'a Value,
-    pub effort: &'a str,
-    /// Ask the API to retry a declined request on another model.
-    pub fallbacks: bool,
 }
 
 #[derive(Debug, Deserialize)]
-pub struct Response {
+struct Response {
     #[serde(default)]
-    pub content: Vec<Block>,
-    pub stop_reason: Option<String>,
+    content: Vec<Block>,
+    stop_reason: Option<String>,
     #[serde(default)]
-    pub stop_details: Option<Value>,
+    stop_details: Option<Value>,
     #[serde(default)]
-    pub usage: Usage,
+    usage: Usage,
 }
 
 #[derive(Debug, Deserialize)]
 #[serde(tag = "type", rename_all = "snake_case")]
-pub enum Block {
+enum Block {
     Text {
         text: String,
     },
@@ -61,160 +51,93 @@ pub enum Block {
     Other,
 }
 
-#[derive(Debug, Default, Clone, Copy, Deserialize)]
-pub struct Usage {
+#[derive(Debug, Default, Deserialize)]
+struct Usage {
     #[serde(default)]
-    pub input_tokens: i64,
+    input_tokens: i64,
     #[serde(default)]
-    pub output_tokens: i64,
+    output_tokens: i64,
     #[serde(default)]
-    pub cache_creation_input_tokens: Option<i64>,
+    cache_creation_input_tokens: Option<i64>,
     #[serde(default)]
-    pub cache_read_input_tokens: Option<i64>,
-}
-
-impl Usage {
-    /// All input tokens, cached or not.
-    pub fn input(&self) -> i64 {
-        self.input_tokens
-            + self.cache_creation_input_tokens.unwrap_or(0)
-            + self.cache_read_input_tokens.unwrap_or(0)
-    }
-}
-
-impl Response {
-    /// The text blocks joined (thinking and other blocks are skipped).
-    pub fn text(&self) -> String {
-        self.content
-            .iter()
-            .filter_map(|b| match b {
-                Block::Text { text } => Some(text.as_str()),
-                Block::Other => None,
-            })
-            .collect()
-    }
-
-    /// Refusal category, if the API reported one.
-    pub fn refusal_category(&self) -> Option<String> {
-        self.stop_details
-            .as_ref()?
-            .get("category")?
-            .as_str()
-            .map(str::to_string)
-    }
-}
-
-#[derive(Debug, thiserror::Error)]
-pub enum ApiError {
-    /// The key is missing, wrong or lacks permission. Retrying won't help.
-    #[error("the API key was rejected (HTTP {0}): {1}")]
-    Auth(u16, String),
-    /// Overloaded, rate-limited or unreachable, still after retries.
-    #[error("the Claude API is not available right now: {0}")]
-    Unavailable(String),
-    /// The request itself was not accepted.
-    #[error("the Claude API rejected the request (HTTP {0}): {1}")]
-    Rejected(u16, String),
+    cache_read_input_tokens: Option<i64>,
 }
 
 impl Client {
-    pub fn new(cfg: &Config) -> anyhow::Result<Option<Self>> {
-        let Some(key) = &cfg.anthropic_api_key else {
-            return Ok(None);
-        };
-        crate::util::init_crypto();
-        Ok(Some(Self {
-            http: reqwest::Client::builder()
-                .user_agent(&cfg.user_agent)
-                .timeout(TIMEOUT)
-                .connect_timeout(Duration::from_secs(15))
-                .build()?,
+    pub fn new(cfg: &Config, http: Http) -> Option<Self> {
+        let key = cfg.anthropic_api_key.as_ref()?;
+        Some(Self {
+            http,
             url: format!("{}/v1/messages", cfg.anthropic_base_url),
             key: key.0.clone(),
-            retry_delays: [10, 30, 90].map(Duration::from_secs).to_vec(),
-        }))
+        })
     }
 
-    /// Shorter waits between retries (tests).
-    pub fn with_retry_delays(mut self, delays: Vec<Duration>) -> Self {
-        self.retry_delays = delays;
+    pub fn with_http(mut self, http: Http) -> Self {
+        self.http = http;
         self
     }
 
-    pub async fn create(&self, r: &Request<'_>) -> Result<Response, ApiError> {
+    pub async fn complete(&self, r: &Request<'_>) -> Result<Completion, ApiError> {
         let mut body = json!({
             "model": r.model,
             "max_tokens": MAX_TOKENS,
             "system": r.system,
             "messages": [{"role": "user", "content": r.user}],
             "output_config": {
-                "effort": r.effort,
+                "effort": EFFORT,
                 "format": {"type": "json_schema", "schema": r.schema},
             },
         });
-        if r.fallbacks {
+        let fallbacks = super::model_info(r.model).is_some_and(|m| m.fallbacks);
+        if fallbacks {
             body["fallbacks"] = json!("default");
         }
-
-        let mut attempt = 0;
-        loop {
-            let mut req = self
-                .http
-                .post(&self.url)
-                .header("x-api-key", &self.key)
-                .header("anthropic-version", API_VERSION)
-                .json(&body);
-            if r.fallbacks {
-                req = req.header("anthropic-beta", FALLBACK_BETA);
-            }
-            let err = match req.send().await {
-                Err(e) => ApiError::Unavailable(e.without_url().to_string()),
-                Ok(resp) => {
-                    let status = resp.status().as_u16();
-                    let retry_after = resp
-                        .headers()
-                        .get("retry-after")
-                        .and_then(|v| v.to_str().ok())
-                        .and_then(|v| v.parse::<u64>().ok())
-                        .map(|s| Duration::from_secs(s.min(120)));
-                    let text = resp.text().await.unwrap_or_default();
-                    if (200..300).contains(&status) {
-                        return serde_json::from_str(&text).map_err(|e| {
-                            ApiError::Rejected(status, format!("unreadable response: {e}"))
-                        });
-                    }
-                    let msg = error_message(&text);
-                    match status {
-                        401 | 403 => return Err(ApiError::Auth(status, msg)),
-                        408 | 429 | 500..=599 => {
-                            if let Some(wait) = retry_after
-                                && attempt < self.retry_delays.len()
-                            {
-                                warn!(status, attempt, "Claude API busy, retrying");
-                                tokio::time::sleep(wait).await;
-                                attempt += 1;
-                                continue;
-                            }
-                            ApiError::Unavailable(format!("HTTP {status}: {msg}"))
-                        }
-                        _ => return Err(ApiError::Rejected(status, msg)),
-                    }
+        let text = self
+            .http
+            .send(|c| {
+                let req = c
+                    .post(&self.url)
+                    .header("x-api-key", &self.key)
+                    .header("anthropic-version", API_VERSION)
+                    .json(&body);
+                if fallbacks {
+                    req.header("anthropic-beta", FALLBACK_BETA)
+                } else {
+                    req
                 }
-            };
-            let Some(wait) = self.retry_delays.get(attempt) else {
-                return Err(err);
-            };
-            warn!(error = %err, attempt, "Claude API request failed, retrying");
-            tokio::time::sleep(*wait).await;
-            attempt += 1;
-        }
-    }
-}
+            })
+            .await?;
+        let resp: Response = serde_json::from_str(&text)
+            .map_err(|e| ApiError::Rejected(200, format!("unreadable response: {e}")))?;
 
-/// The `error.message` of an API error body, or the body itself.
-fn error_message(body: &str) -> String {
-    serde_json::from_str::<Value>(body)
-        .ok()
-        .and_then(|v| v["error"]["message"].as_str().map(str::to_string))
-        .unwrap_or_else(|| crate::text::truncate(body.trim(), 300))
+        let stop = match resp.stop_reason.as_deref() {
+            Some("refusal") => Stop::Refusal(
+                resp.stop_details
+                    .as_ref()
+                    .and_then(|d| d.get("category"))
+                    .and_then(Value::as_str)
+                    .map(str::to_string),
+            ),
+            Some("max_tokens") => Stop::Length,
+            _ => Stop::Done,
+        };
+        let u = &resp.usage;
+        Ok(Completion {
+            // Text blocks only; thinking and other blocks are skipped.
+            text: resp
+                .content
+                .iter()
+                .filter_map(|b| match b {
+                    Block::Text { text } => Some(text.as_str()),
+                    Block::Other => None,
+                })
+                .collect(),
+            stop,
+            input_tokens: u.input_tokens
+                + u.cache_creation_input_tokens.unwrap_or(0)
+                + u.cache_read_input_tokens.unwrap_or(0),
+            output_tokens: u.output_tokens,
+        })
+    }
 }

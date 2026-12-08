@@ -62,6 +62,11 @@ pub(super) struct SettingsPage {
     api_times: String,
     api_models: Vec<ModelVm>,
     api_lang: &'static str,
+    api_has_claude: bool,
+    api_has_openai: bool,
+    api_provider: &'static str,
+    api_openai_model: String,
+    api_openai_base: String,
 }
 
 pub(super) fn setting_meta(lang: Lang) -> [(&'static str, &'static str, &'static str); 6] {
@@ -254,6 +259,15 @@ pub(super) async fn settings_view(
         api_times: api.times_text(),
         api_models,
         api_lang: api.lang.unwrap_or(lang).code(),
+        api_has_claude: s.api.providers().0,
+        api_has_openai: s.api.providers().1,
+        api_provider: api.provider.as_str(),
+        api_openai_base: s
+            .cfg
+            .openai_base_url
+            .clone()
+            .unwrap_or_else(|| crate::llm::openai::DEFAULT_BASE_URL.into()),
+        api_openai_model: api.openai_model,
     })
 }
 
@@ -314,12 +328,36 @@ pub(super) async fn settings_api(
             ),
         ));
     }
+    let (has_claude, has_openai) = s.api.providers();
+    let provider = match crate::llm::Provider::parse(field("provider")) {
+        Some(p) => p,
+        None if has_claude => crate::llm::Provider::Anthropic,
+        None => crate::llm::Provider::OpenAi,
+    };
+    let openai_model = field("openai_model").trim();
+    if enabled && has_openai && provider == crate::llm::Provider::OpenAi && openai_model.is_empty()
+    {
+        return Ok(redirect_err(
+            BACK,
+            lang.pick(
+                "Gib den Namen des Modells an, z. B. gpt-5-mini oder llama3.3.",
+                "Enter the model name, e.g. gpt-5-mini or llama3.3.",
+            ),
+        ));
+    }
+    let current = s.api.settings().await?;
     let settings = crate::llm::ApiSettings {
         enabled,
         times,
+        provider,
         model: crate::llm::model_info(field("model"))
-            .map_or(crate::llm::DEFAULT_MODEL, |m| m.id)
+            .map_or(current.model.as_str(), |m| m.id)
             .into(),
+        openai_model: if has_openai {
+            crate::text::truncate(openai_model, 100)
+        } else {
+            current.openai_model
+        },
         lang: Some(if field("lang") == "en" {
             Lang::En
         } else {
