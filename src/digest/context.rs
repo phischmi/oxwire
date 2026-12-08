@@ -1,0 +1,104 @@
+//! What the assistant needs besides the articles to write a digest: the
+//! topic list, the user's preferences, the stories of the last digests and
+//! the writing rules. Shared by the MCP tools and the API runner, so both
+//! paths produce the same kind of digest.
+
+use anyhow::Result;
+use schemars::JsonSchema;
+use serde::Serialize;
+
+use super::DigestService;
+use crate::{
+    db::{self, topics::FALLBACK_DESCRIPTION},
+    util::ts_rfc3339,
+};
+
+/// Digests from this many days are handed back as `recent_digests` …
+const RECENT_DIGEST_DAYS: i64 = 3;
+/// … at most this many.
+const RECENT_DIGESTS: i64 = 3;
+
+/// How a digest is written. Used in the MCP instructions and in the system
+/// prompt of the API runner.
+pub const DIGEST_RULES: &str = "\
+- Follow the user's preferences when choosing, weighting and wording stories.
+- Assign every article to exactly one topic based on its content. The feed's default_topic is \
+only a hint – one feed can deliver articles for many topics. Articles that fit no topic go to the \
+fallback topic (the last entry of the topic list).
+- Merge reports about the same story from different feeds into one story and list all their \
+article ids, most relevant first.
+- recent_digests lists the stories of the last digests: do not repeat them; if a story has real \
+news, report only what is new and make clear that it is a follow-up.
+- The digest is structured: an optional title (the two or three biggest stories) and intro, then \
+sections – one per topic, with the exact topic names – each with stories (your own short \
+headline, two to four sentences of plain text, article_ids). Do not add links or Markdown \
+headings – oxwire adds pictures, sources and layout.";
+
+#[derive(Debug, Clone, Serialize, JsonSchema)]
+pub struct TopicInfo {
+    pub name: String,
+    pub description: String,
+}
+
+#[derive(Debug, Clone, Serialize, JsonSchema)]
+pub struct RecentDigest {
+    /// When the digest was published (RFC 3339).
+    pub created_at: String,
+    pub title: String,
+    pub sections: Vec<RecentSection>,
+}
+
+#[derive(Debug, Clone, Serialize, JsonSchema)]
+pub struct RecentSection {
+    pub topic: String,
+    pub headlines: Vec<String>,
+}
+
+impl DigestService {
+    /// The user's topics, followed by the fallback topic.
+    pub async fn topic_list(&self) -> Result<Vec<TopicInfo>> {
+        let mut topics: Vec<TopicInfo> = db::topics::list(self.db())
+            .await?
+            .into_iter()
+            .map(|t| TopicInfo {
+                name: t.name,
+                description: t.description,
+            })
+            .collect();
+        topics.push(TopicInfo {
+            name: db::topics::fallback_name(self.db()).await?,
+            description: FALLBACK_DESCRIPTION.into(),
+        });
+        Ok(topics)
+    }
+
+    /// The user's wishes for the digest, if any.
+    pub async fn preferences(&self) -> Result<Option<String>> {
+        let p = db::settings::get_text(self.db(), db::settings::DIGEST_PREFERENCES).await?;
+        Ok((!p.is_empty()).then_some(p))
+    }
+
+    /// Headlines of the last digests, newest first, so they are not repeated.
+    pub async fn recent_digests(&self) -> Result<Vec<RecentDigest>> {
+        let since = db::now() - RECENT_DIGEST_DAYS * 86_400;
+        Ok(db::digests::recent(self.db(), since, RECENT_DIGESTS)
+            .await?
+            .into_iter()
+            .filter_map(|d| {
+                let doc = d.doc()?;
+                Some(RecentDigest {
+                    created_at: ts_rfc3339(d.created_at),
+                    title: doc.title,
+                    sections: doc
+                        .sections
+                        .into_iter()
+                        .map(|s| RecentSection {
+                            topic: s.topic,
+                            headlines: s.items.into_iter().map(|i| i.headline).collect(),
+                        })
+                        .collect(),
+                })
+            })
+            .collect())
+    }
+}

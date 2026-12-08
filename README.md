@@ -8,10 +8,11 @@ A self-hosted RSS/Atom aggregator that lets an AI assistant write your news dige
 container image of about 5 MB (compressed). There is no database server, no runtime and no JavaScript
 build. Images for amd64 and arm64 run comfortably on a NAS, a small home server or a Raspberry Pi.
 
-oxwire collects articles from your feeds and offers them to an assistant such as Claude through an
-MCP server. In scheduled runs, the assistant sorts new articles into your topics, merges reports about
-the same story and sends back a structured digest. oxwire lays it out as cards with pictures and sources
-and publishes it in its web UI, as an Atom feed and as a feed in your reader app.
+oxwire collects articles from your feeds and has Claude turn them into a digest at the times you choose:
+either oxwire calls the Claude API itself, or Claude fetches the articles through oxwire's MCP server in
+a scheduled task. Claude sorts new articles into your topics, merges reports about the same story and
+sends back a structured digest. oxwire lays it out as cards with pictures and sources and publishes it
+in its web UI, as an Atom feed and as a feed in your reader app.
 
 ![Demo: feeds arrive, Claude writes the digest over MCP, oxwire lays it out with pictures and sources](docs/demo.gif)
 
@@ -43,7 +44,7 @@ and publishes it in its web UI, as an Atom feed and as a feed in your reader app
 ```
 feeds ──poller──▶ SQLite ◀── web UI, reader apps
                     ▲
-                    │ MCP (OAuth)
+                    │ MCP (OAuth), or oxwire calls the Claude API itself
                     ▼
    assistant: get_topics → get_pending_articles → write digest → ack_batch(digest)
                     │
@@ -77,13 +78,21 @@ does not pile up forever.
 
 ## Requirements
 
-- **Docker** on a machine that is always on (amd64 or arm64).
-- **A public HTTPS address.** Claude connects to oxwire from Anthropic's servers, not from your
-  network, so `https://<your-host>/mcp` must be reachable from the internet: through a reverse proxy
-  with a certificate (Traefik, Caddy, nginx, …) or a tunnel such as Cloudflare Tunnel. The web UI has
-  its own sign-in, the MCP endpoint uses OAuth, and the reader API has its own password.
-- **For automatic digests, a Claude plan with custom connectors and scheduled tasks.** Any other MCP
-  client works too, but then you start the digest runs yourself.
+**Docker** on a machine that is always on (amd64 or arm64), and one of two ways to Claude:
+
+- **Claude API** ([setup](#digests-via-the-claude-api)): an API key from the Claude Console. oxwire
+  writes the digests itself at fixed times. A machine in your home network is enough; no public
+  address is needed. Billed per token, separately from a Claude subscription: roughly US$0.10 per
+  digest with Claude Sonnet 5.5.
+- **MCP** ([setup](#connect-claude-over-mcp)): a Claude plan with custom connectors and scheduled
+  tasks, and **a public HTTPS address**. Claude connects to oxwire from Anthropic's servers, not from
+  your network, so `https://<your-host>/mcp` must be reachable from the internet: through a reverse
+  proxy with a certificate (Traefik, Caddy, nginx, …) or a tunnel such as Cloudflare Tunnel. Any
+  other MCP client works too, but then you start the digest runs yourself.
+
+Both can be used side by side, for example the API for the digests and MCP for questions about your
+articles. The web UI has its own sign-in, the MCP endpoint uses OAuth, and the reader API has its own
+password.
 
 ## Setup
 
@@ -125,7 +134,33 @@ does not pile up forever.
 Update with `docker compose pull && docker compose up -d`; database migrations run on start.
 Forgot the password? `docker compose exec oxwire /oxwire reset-password`.
 
-## Connect Claude
+## Digests via the Claude API
+
+1. Create an API key in the [Claude Console](https://platform.claude.com/) and add it to `.env`:
+   ```
+   OXWIRE_ANTHROPIC_API_KEY=sk-ant-…
+   ```
+   Then recreate the container (`docker compose up -d`; a restart alone does not read `.env` again).
+   The key stays in the environment; it is never stored in the database or shown in the web UI.
+2. Under *Settings → Digest via API*, switch it on and enter the times, for example `07:00, 18:00`
+   (in `OXWIRE_TIMEZONE`). Choose the model and the language of the digest.
+
+At each time, oxwire takes the pending articles, sends them to Claude with your topics, preferences and
+the headlines of the last digests, and publishes the answer like a digest from MCP. If nothing is
+pending, no request is made. A time that was missed (machine off) is caught up within an hour. The
+dashboard shows the next run, the result of the last one and the estimated cost of the month, and
+*Create now* starts a run at once.
+
+| Model | Rough cost per digest¹ |
+|---|---|
+| Claude Sonnet 5.5 (default) | US$0.10 |
+| Claude Opus 5.5 | US$0.20 |
+| Claude Haiku 5.5 | under 1 cent |
+
+¹ 150 articles with teasers, about 30,000 input and 4,000 output tokens, at list prices. With full
+text, considerably more.
+
+## Connect Claude over MCP
 
 1. In Claude, add a custom connector with the URL `https://<OXWIRE_HOST>/mcp` and OAuth
    (no client ID needed). Approve the request on oxwire's consent page.

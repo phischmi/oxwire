@@ -9,6 +9,7 @@ pub mod discover;
 pub mod error;
 pub mod fulltext;
 pub mod greader;
+pub mod llm;
 pub mod mcp;
 pub mod opml;
 pub mod poller;

@@ -69,6 +69,8 @@ pub fn routes() -> Router<AppState> {
         .route("/digests/{id}/delete", post(digest_delete))
         .route("/settings", get(settings_page).post(settings_save))
         .route("/settings/reader", post(settings_reader))
+        .route("/settings/api", post(settings_api))
+        .route("/api-digest/run", post(api_digest_run))
         .route("/settings/clients/revoke", post(client_revoke))
         .route("/settings/ack-all", post(ack_all))
 }

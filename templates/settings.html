@@ -44,6 +44,43 @@
   </form>
 </div>
 
+<div class="card" id="api-digest">
+  <h2>{{ t.api_digest }}</h2>
+  <p>{{ t.api_digest_intro }}</p>
+  {% if api_configured %}
+  <form method="post" action="/settings/api">
+    <div class="form-row">
+      <input type="hidden" name="enabled" value="0">
+      <label class="check"><input type="checkbox" name="enabled" value="1" {% if api_enabled %}checked{% endif %}> {{ t.api_enabled_label }}</label>
+    </div>
+    <div class="form-grid">
+      <div>
+        <label for="api-times">{{ t.api_times_label }}</label>
+        <input id="api-times" name="times" type="text" value="{{ api_times }}" placeholder="07:00, 18:00" maxlength="200" autocomplete="off">
+        <div class="hint">{{ t.api_times_hint }}</div>
+      </div>
+      <div>
+        <label for="api-model">{{ t.api_model_label }}</label>
+        <select id="api-model" name="model">
+          {% for m in api_models %}<option value="{{ m.id }}" {% if m.selected %}selected{% endif %}>{{ m.label }}</option>{% endfor %}
+        </select>
+        <div class="hint">{{ t.api_model_hint }}</div>
+      </div>
+      <div>
+        <label for="api-lang">{{ t.api_lang_label }}</label>
+        <select id="api-lang" name="lang">
+          <option value="de" {% if api_lang == "de" %}selected{% endif %}>Deutsch</option>
+          <option value="en" {% if api_lang == "en" %}selected{% endif %}>English</option>
+        </select>
+      </div>
+    </div>
+    <div class="form-actions"><button class="primary" type="submit">{{ t.save }}</button></div>
+  </form>
+  {% else %}
+  <p class="muted">{{ t.api_key_missing }}</p>
+  {% endif %}
+</div>
+
 <div class="card" id="login">
   <h2>{{ t.login_section }}</h2>
   {% if login_enabled %}

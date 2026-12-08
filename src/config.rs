@@ -54,6 +54,22 @@ pub struct Config {
     pub timezone: chrono_tz::Tz,
     /// Who protects the web UI.
     pub ui_auth: UiAuth,
+    /// Key for the Claude API. Set: oxwire can write digests itself on a
+    /// schedule (see [`crate::llm`]).
+    pub anthropic_api_key: Option<Secret>,
+    /// Base URL of the Claude API, without trailing slash. Only changed for
+    /// tests or an API gateway.
+    pub anthropic_base_url: String,
+}
+
+/// A credential that never shows up in `Debug` output or logs.
+#[derive(Clone, PartialEq, Eq)]
+pub struct Secret(pub String);
+
+impl std::fmt::Debug for Secret {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        f.write_str("Secret(***)")
+    }
 }
 
 /// How the web UI is protected.
@@ -183,6 +199,11 @@ impl Config {
                 Some("proxy") => UiAuth::Proxy,
                 Some(other) => bail!("OXWIRE_UI_AUTH must be 'password' or 'proxy' (got {other})"),
             },
+            anthropic_api_key: var("OXWIRE_ANTHROPIC_API_KEY").map(Secret),
+            anthropic_base_url: var("OXWIRE_ANTHROPIC_BASE_URL")
+                .unwrap_or_else(|| "https://api.anthropic.com".into())
+                .trim_end_matches('/')
+                .to_string(),
         })
     }
 
@@ -219,6 +240,8 @@ impl Config {
             timezone: chrono_tz::Europe::Berlin,
             // Most tests exercise pages, not the login; tests/login.rs switches it on.
             ui_auth: UiAuth::Proxy,
+            anthropic_api_key: None,
+            anthropic_base_url: "http://127.0.0.1:9".into(),
         }
     }
 

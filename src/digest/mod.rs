@@ -11,6 +11,7 @@
 //!
 //! The MCP tools are a thin layer over this service.
 
+pub mod context;
 pub mod doc;
 
 /// SQL condition for "a digest run still has to cover this article" on
@@ -113,6 +114,10 @@ pub struct AckOutcome {
     pub still_pending: i64,
     /// Human-readable summary of what happened.
     pub message: String,
+    /// Id of the archived digest (internal; the assistant gets `digest_url`).
+    #[serde(skip)]
+    #[schemars(skip)]
+    pub digest_id: Option<i64>,
 }
 
 #[derive(sqlx::FromRow)]
@@ -286,6 +291,7 @@ impl DigestService {
                 acked_at: None,
                 digest_archived: false,
                 digest_url: None,
+                digest_id: None,
                 warnings,
                 still_pending,
                 message: format!(
@@ -326,6 +332,7 @@ impl DigestService {
                 acked_at: Some(ts_rfc3339(acked_at)),
                 digest_archived: digest_id.is_some(),
                 digest_url: digest_id.map(url_of),
+                digest_id,
                 warnings,
                 still_pending,
                 message: format!(
@@ -389,6 +396,7 @@ impl DigestService {
             acked_at: Some(ts_rfc3339(now)),
             digest_archived: digest_id.is_some(),
             digest_url: digest_id.map(url_of),
+            digest_id,
             warnings,
             still_pending,
             message: format!(

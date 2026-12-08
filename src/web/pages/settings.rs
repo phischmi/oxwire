@@ -12,6 +12,12 @@ pub(super) struct SettingVm {
     pub max: i64,
 }
 
+pub(super) struct ModelVm {
+    pub id: &'static str,
+    pub label: String,
+    pub selected: bool,
+}
+
 pub(super) struct ClientVm {
     pub client_id: String,
     pub name: String,
@@ -51,6 +57,11 @@ pub(super) struct SettingsPage {
     login_enabled: bool,
     login_sessions: i64,
     min_password_len: usize,
+    api_configured: bool,
+    api_enabled: bool,
+    api_times: String,
+    api_models: Vec<ModelVm>,
+    api_lang: &'static str,
 }
 
 pub(super) fn setting_meta(lang: Lang) -> [(&'static str, &'static str, &'static str); 6] {
@@ -176,6 +187,19 @@ pub(super) async fn settings_view(
         })
         .collect();
     let open = s.digest.count_pending().await?;
+    let api = s.api.settings().await?;
+    let api_models = crate::llm::MODELS
+        .iter()
+        .map(|m| ModelVm {
+            id: m.id,
+            label: format!(
+                "{} · {}",
+                m.label,
+                per_digest(lang, crate::llm::cost(m.id, 30_000, 4_000))
+            ),
+            selected: m.id == api.model,
+        })
+        .collect();
     let (sessions, last_session) = db::greader::sessions(&s.db).await?;
     render(&SettingsPage {
         t: lang.t(),
@@ -225,7 +249,88 @@ pub(super) async fn settings_view(
         login_enabled: s.cfg.ui_auth == crate::config::UiAuth::Password,
         login_sessions: db::ui_sessions::count(&s.db).await?,
         min_password_len: crate::auth::login::MIN_LEN,
+        api_configured: s.api.configured(),
+        api_enabled: api.enabled,
+        api_times: api.times_text(),
+        api_models,
+        api_lang: api.lang.unwrap_or(lang).code(),
     })
+}
+
+/// Rough cost of one digest: "ca. 0,10 $" / "about $0.10"
+fn per_digest(lang: Lang, usd: f64) -> String {
+    match (lang, usd < 0.01) {
+        (Lang::De, true) => "unter 1 Cent".into(),
+        (Lang::En, true) => "under 1 cent".into(),
+        (Lang::De, false) => format!("ca. {}", money(lang, usd)),
+        (Lang::En, false) => format!("about {}", money(lang, usd)),
+    }
+}
+
+/// "0,84 $" / "$0.84"
+pub(super) fn money(lang: Lang, usd: f64) -> String {
+    match lang {
+        Lang::De => format!("{usd:.2} $").replace('.', ","),
+        Lang::En => format!("${usd:.2}"),
+    }
+}
+
+pub(super) async fn settings_api(
+    State(s): State<AppState>,
+    lang: Lang,
+    Form(form): Form<Vec<(String, String)>>,
+) -> AppResult<Response> {
+    const BACK: &str = "/settings#api-digest";
+    // A checkbox comes with a hidden "0" before it, so look at all values.
+    let values = |key: &'static str| {
+        form.iter()
+            .filter(move |(k, _)| k == key)
+            .map(|(_, v)| v.as_str())
+    };
+    let field = |key: &'static str| values(key).next_back().unwrap_or_default();
+    let times = match crate::llm::parse_times(field("times")) {
+        Ok(t) => t,
+        Err(bad) => {
+            return Ok(redirect_err(
+                BACK,
+                &match lang {
+                    Lang::De => format!(
+                        "Ungültige Uhrzeit {bad}. Schreib sie als HH:MM, z. B. 07:00, 18:00."
+                    ),
+                    Lang::En => {
+                        format!("Invalid time {bad}. Write times as HH:MM, e.g. 07:00, 18:00.")
+                    }
+                },
+            ));
+        }
+    };
+    let enabled = values("enabled").any(|v| v == "1");
+    if enabled && times.is_empty() {
+        return Ok(redirect_err(
+            BACK,
+            lang.pick(
+                "Gib mindestens eine Uhrzeit an.",
+                "Enter at least one time.",
+            ),
+        ));
+    }
+    let settings = crate::llm::ApiSettings {
+        enabled,
+        times,
+        model: crate::llm::model_info(field("model"))
+            .map_or(crate::llm::DEFAULT_MODEL, |m| m.id)
+            .into(),
+        lang: Some(if field("lang") == "en" {
+            Lang::En
+        } else {
+            Lang::De
+        }),
+    };
+    settings.save(&s.db, s.cfg.timezone).await?;
+    Ok(redirect_ok(
+        BACK,
+        lang.pick("Einstellungen gespeichert.", "Settings saved."),
+    ))
 }
 
 pub(super) async fn settings_page(
