@@ -46,6 +46,8 @@ pub const BATCH_TTL_DAYS: i64 = 7;
 pub struct DigestService {
     db: Db,
     cfg: Arc<Config>,
+    /// Ids of newly published digests (for push notifications).
+    published: tokio::sync::broadcast::Sender<i64>,
 }
 
 #[derive(Debug, Clone, Serialize, JsonSchema)]
@@ -149,7 +151,21 @@ pub struct HousekeepingReport {
 
 impl DigestService {
     pub fn new(db: Db, cfg: Arc<Config>) -> Self {
-        Self { db, cfg }
+        Self {
+            db,
+            cfg,
+            published: tokio::sync::broadcast::channel(16).0,
+        }
+    }
+
+    /// Receives the id of every digest published from now on.
+    pub fn subscribe_published(&self) -> tokio::sync::broadcast::Receiver<i64> {
+        self.published.subscribe()
+    }
+
+    fn announce(&self, digest_id: i64) {
+        // No receiver (push not running) is fine.
+        let _ = self.published.send(digest_id);
     }
 
     pub fn db(&self) -> &Db {
@@ -321,8 +337,11 @@ impl DigestService {
                     .execute(&mut *tx)
                     .await?;
                 digest_id = Some(id);
+                tx.commit().await?;
+                self.announce(id);
+            } else {
+                tx.commit().await?;
             }
-            tx.commit().await?;
             let still_pending = self.count_pending().await?;
             return Ok(AckOutcome {
                 status: AckStatus::AlreadyAcknowledged,
@@ -384,6 +403,9 @@ impl DigestService {
             .execute(&mut *tx)
             .await?;
         tx.commit().await?;
+        if let Some(id) = digest_id {
+            self.announce(id);
+        }
 
         let still_pending = self.count_pending().await?;
         let already_acked = members - acked_now;

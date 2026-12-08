@@ -262,3 +262,83 @@ document.addEventListener("error", function (e) {
   var frame = img.closest(".digest-media, .digest-row .thumb");
   if (frame) frame.remove();
 }, true);
+
+// Push notifications: the service worker is registered on every page so it
+// stays current; the settings card turns notifications on or off for this
+// device.
+(function () {
+  if (!("serviceWorker" in navigator) || !window.isSecureContext) return;
+  navigator.serviceWorker.register("/sw.js", { scope: "/" }).catch(function () {});
+
+  document.addEventListener("DOMContentLoaded", function () {
+    var box = document.getElementById("push-box");
+    if (!box) return;
+    var el = function (id) { return document.getElementById(id); };
+    var show = function (id, on) { el(id).hidden = !on; };
+    if (!("PushManager" in window) || !("Notification" in window)) {
+      show("push-unsupported", true);
+      return;
+    }
+    function key() {
+      var s = box.dataset.key.replace(/-/g, "+").replace(/_/g, "/");
+      var raw = atob(s + "===".slice((s.length + 3) % 4));
+      var out = new Uint8Array(raw.length);
+      for (var i = 0; i < raw.length; i++) out[i] = raw.charCodeAt(i);
+      return out;
+    }
+    function post(url, body) {
+      return fetch(url, {
+        method: "POST", credentials: "same-origin",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify(body)
+      }).then(function (r) { if (!r.ok) throw new Error("HTTP " + r.status); });
+    }
+    function render(sub) {
+      var denied = Notification.permission === "denied";
+      show("push-denied", denied && !sub);
+      show("push-active", !!sub);
+      show("push-on", !sub && !denied);
+      show("push-off", !!sub);
+    }
+    function current() {
+      return navigator.serviceWorker.ready.then(function (reg) {
+        return reg.pushManager.getSubscription().then(function (sub) { return { reg: reg, sub: sub }; });
+      });
+    }
+    function subscribe(reg) {
+      return reg.pushManager.subscribe({ userVisibleOnly: true, applicationServerKey: key() });
+    }
+    current().then(function (c) {
+      render(c.sub);
+      // Keep the server's list in step (e.g. after its database was reset).
+      if (c.sub) post("/push/subscribe", c.sub.toJSON()).catch(function () {});
+    });
+    el("push-on").addEventListener("click", function () {
+      var btn = this;
+      btn.disabled = true;
+      Notification.requestPermission().then(function (perm) {
+        if (perm !== "granted") { render(null); return; }
+        return current().then(function (c) {
+          return subscribe(c.reg).catch(function () {
+            // Subscribed with another server key before: start over.
+            return c.reg.pushManager.getSubscription()
+              .then(function (old) { return old && old.unsubscribe(); })
+              .then(function () { return subscribe(c.reg); });
+          });
+        }).then(function (sub) {
+          return post("/push/subscribe", sub.toJSON()).then(function () { location.reload(); });
+        });
+      }).catch(function (err) { alert(err.message || err); })
+        .then(function () { btn.disabled = false; });
+    });
+    el("push-off").addEventListener("click", function () {
+      current().then(function (c) {
+        if (!c.sub) return;
+        var endpoint = c.sub.endpoint;
+        return c.sub.unsubscribe().then(function () {
+          return post("/push/unsubscribe", { endpoint: endpoint });
+        });
+      }).then(function () { location.reload(); });
+    });
+  });
+})();

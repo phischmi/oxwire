@@ -479,6 +479,12 @@ a.card-link.digest-row { display: flex; gap: 1rem; align-items: flex-start; }
 .digest-headline a:hover { color: var(--accent); }
 .digest-text { line-height: 1.55; }
 .digest-text p { margin: 0 0 .55rem; }
+/* Elements switched by script: `hidden` wins over display rules. */
+[hidden] { display: none !important; }
+.push-list li { display: flex; align-items: center; gap: .7rem; }
+.push-list .grow { flex: 1; min-width: 0; }
+.push-active { color: var(--ok); font-weight: 600; }
+.text-danger { color: var(--danger); }
 .feedback-list li { display: flex; align-items: center; gap: .7rem; }
 .feedback-list .grow { flex: 1; min-width: 0; }
 .feedback-list .badge { flex: none; }

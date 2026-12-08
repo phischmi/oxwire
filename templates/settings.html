@@ -103,6 +103,45 @@
   {% endif %}
 </div>
 
+<div class="card" id="push">
+  <h2>{{ t.push_title }}</h2>
+  <p>{{ t.push_intro }}</p>
+  {% if !push_secure %}
+  <p class="muted">{{ t.push_needs_https }}</p>
+  {% else if !push_key.is_empty() %}
+  <div id="push-box" data-key="{{ push_key }}">
+    <p id="push-unsupported" class="muted" hidden>{{ t.push_unsupported }}</p>
+    <p id="push-denied" class="muted" hidden>{{ t.push_denied }}</p>
+    <p id="push-active" class="push-active" hidden>✓ {{ t.push_active_here }}</p>
+    <div class="form-actions">
+      <button type="button" class="primary" id="push-on" hidden>{{ t.push_enable }}</button>
+      <button type="button" id="push-off" hidden>{{ t.push_disable }}</button>
+    </div>
+  </div>
+  {% endif %}
+  <h3 class="mt">{{ t.push_devices }}</h3>
+  {% if push_devices.is_empty() %}
+  <p class="muted">{{ t.push_none }}</p>
+  {% else %}
+  <ul class="list compact push-list">
+    {% for d in push_devices %}
+    <li>
+      <div class="grow">
+        <strong>{{ d.label }}</strong>
+        <div class="small {% if d.failing %}text-danger{% else %}muted{% endif %} break">{{ d.since }}{% if !d.status.is_empty() %} · {{ d.status }}{% endif %}</div>
+      </div>
+      <form method="post" action="/push/{{ d.id }}/delete" hx-post="/push/{{ d.id }}/delete" hx-target="closest li" hx-swap="outerHTML">
+        <button class="sm" type="submit">{{ t.push_remove }}</button>
+      </form>
+    </li>
+    {% endfor %}
+  </ul>
+  <form method="post" action="/push/test" class="form-actions">
+    <button type="submit">{{ t.push_test }}</button>
+  </form>
+  {% endif %}
+</div>
+
 <div class="card" id="feedback">
   <h2>{{ t.feedback_title }}</h2>
   <p>{{ t.feedback_intro }}</p>

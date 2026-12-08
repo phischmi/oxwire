@@ -78,6 +78,9 @@ pub(super) struct SettingsPage {
     api_openai_base: String,
     feedback: Vec<FeedbackVm>,
     feedback_more_count: i64,
+    push_key: String,
+    push_devices: Vec<PushDeviceVm>,
+    push_secure: bool,
 }
 
 /// Feedback rows shown in the settings.
@@ -236,7 +239,19 @@ pub(super) async fn settings_view(
         })
         .collect();
     let feedback_more_count = db::feedback::count(&s.db).await? - feedback.len() as i64;
+    let push_key = match s.push.public_key().await {
+        Ok(k) => k,
+        Err(e) => {
+            tracing::error!(error = ?e, "VAPID key unavailable");
+            String::new()
+        }
+    };
+    let push_secure = s.cfg.public_url.scheme() == "https"
+        || matches!(s.cfg.public_url.host_str(), Some("localhost" | "127.0.0.1"));
     render(&SettingsPage {
+        push_key,
+        push_devices: push_devices(s, lang).await?,
+        push_secure,
         feedback,
         feedback_more_count,
         t: lang.t(),

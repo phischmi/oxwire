@@ -105,6 +105,12 @@ async fn serve() -> Result<()> {
         info!("Claude API key found – scheduled API digests available");
     }
     tokio::spawn(state.api.clone().run_scheduler(shutdown.clone()));
+    tokio::spawn(
+        state
+            .push
+            .clone()
+            .run(state.digest.subscribe_published(), shutdown.clone()),
+    );
 
     let app = web::router(state, shutdown.clone());
     let listener = tokio::net::TcpListener::bind(cfg.bind)

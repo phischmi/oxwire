@@ -21,6 +21,8 @@ in its web UI, as an Atom feed and as a feed in your reader app.
 - **Steerable:** fixed topics, free-text preferences ("more local news, sports only for big events"),
   a thumbs up or down on each story ("more / less like this") and a memory of recent digests, so
   stories are not repeated.
+- **Push notifications:** the browser or the installed web app (Android, iOS 16.4+, desktop) tells
+  you when a new digest is ready. No third-party account needed.
 - **Reliable batches:** articles are only marked done after the digest was stored; anything that arrives
   in between waits for the next run.
 - **Read it yourself:** a web UI with keyboard shortcuts, or any reader app that speaks the Google Reader
@@ -204,6 +206,22 @@ Under *Settings → Reader apps*, pick a user name and generate a password. In t
 **FreshRSS** / Google Reader account with `https://<OXWIRE_HOST>` (or `…/api/greader.php`). Feeds,
 read and starred state sync both ways; a feed's default topic shows up as a folder. Digests arrive as
 the feed "oxwire Digest".
+
+## Push notifications
+
+Under *Settings → Push notifications*, choose *Turn on for this device* and allow notifications.
+Each new digest then arrives as a notification on that device; tapping it opens the digest. Several
+digests from one run come as a single notification.
+
+- **HTTPS** is required (`OXWIRE_PUBLIC_URL` with `https://`), as for any web app feature of this kind.
+- **iPhone / iPad** (iOS 16.4 or later): first add oxwire to the home screen (Safari → *Share* →
+  *Add to Home Screen*), open it from there and turn notifications on in its settings.
+- **Android:** works in Chrome, Firefox and Samsung Internet, installed as an app or not.
+
+oxwire signs the messages with its own key (VAPID, created on first use and kept in the database) and
+encrypts them for each device, so the browser's push service (Google, Mozilla, Apple, Microsoft) only
+passes on ciphertext. oxwire needs outbound HTTPS to that service. A device the push service no longer
+knows is removed automatically; the settings show every device with its last delivery or error.
 
 ## Development
 
