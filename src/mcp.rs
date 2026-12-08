@@ -20,7 +20,7 @@ use crate::{
     db,
     digest::{
         AckOutcome, DigestService, MAX_BATCH, PendingBatch,
-        context::{DIGEST_RULES, RecentDigest, TopicInfo},
+        context::{DIGEST_RULES, FeedbackItem, RecentDigest, TopicInfo},
         doc::{DigestInput, InvalidDigest},
     },
     util::ts_rfc3339,
@@ -89,6 +89,10 @@ pub struct PendingResponse {
     /// repeat them; report only real news on them, marked as a follow-up.
     #[serde(skip_serializing_if = "Vec::is_empty")]
     pub recent_digests: Vec<RecentDigest>,
+    /// Earlier stories the user rated "more" or "less", newest first. Give
+    /// similar stories more or less weight; do not drop important news.
+    #[serde(skip_serializing_if = "Vec::is_empty")]
+    pub feedback: Vec<FeedbackItem>,
     /// What to do next.
     pub next_step: String,
 }
@@ -171,7 +175,8 @@ impl OxwireMcp {
         Does NOT change any article status: calling it again without ack returns the same \
         articles. Each article has id, feed name, the feed's default_topic (only a hint – assign \
         per article!), title, cleaned teaser, url and publication date. Also returns the user's preferences and \
-        recent_digests (stories of the last digests – do not repeat them). After the digest has been \
+        recent_digests (stories of the last digests – do not repeat them) and feedback (stories the \
+        user rated \"more\" or \"less\" – weigh similar stories accordingly). After the digest has been \
         written, you MUST call ack_batch with this batch_id, otherwise the same articles show \
         up again next run. If batch_id is null there is nothing to do and no ack is needed."
     )]
@@ -198,16 +203,20 @@ impl OxwireMcp {
                 }
             ),
         };
-        let recent_digests = if batch.batch_id.is_some() {
-            self.digest.recent_digests().await.map_err(internal)?
+        let (recent_digests, feedback) = if batch.batch_id.is_some() {
+            (
+                self.digest.recent_digests().await.map_err(internal)?,
+                self.digest.feedback().await.map_err(internal)?,
+            )
         } else {
-            Vec::new()
+            (Vec::new(), Vec::new())
         };
         Ok(Json(PendingResponse {
             batch,
             topics,
             preferences: self.digest.preferences().await.map_err(internal)?,
             recent_digests,
+            feedback,
             next_step,
         }))
     }

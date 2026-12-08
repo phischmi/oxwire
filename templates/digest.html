@@ -13,11 +13,12 @@
 {% else %}
 {% for s in sections %}
 {% let first_section = loop.first %}
+{% let si = loop.index0 %}
 <section class="digest-section">
   <h2 class="digest-topic">{{ s.topic }}</h2>
   <div class="digest-grid">
   {% for i in s.items %}
-    <article class="card digest-card{% if first_section && loop.first %} lead{% endif %}">
+    <article class="card digest-card{% if first_section && loop.first %} lead{% endif %}" id="story-{{ si }}-{{ loop.index0 }}">
       {% if let Some(img) = i.image %}
       <a class="digest-media" {% if let Some(l) = i.link %}href="{{ l }}"{% endif %} tabindex="-1" aria-hidden="true">
         <img src="{{ img }}" alt="" loading="lazy" referrerpolicy="no-referrer">
@@ -26,11 +27,12 @@
       <div class="digest-body">
         <h3 class="digest-headline">{% if let Some(l) = i.link %}<a href="{{ l }}">{{ i.headline }}</a>{% else %}{{ i.headline }}{% endif %}</h3>
         <div class="prose digest-text">{{ i.text_html|safe }}</div>
-        {% if !i.sources.is_empty() %}
-        <p class="digest-sources small">
-          {% for src in i.sources %}{% if let Some(u) = src.url %}<a href="{{ u }}" target="_blank" rel="noopener noreferrer" title="{{ src.title }}">{{ src.feed }} ↗</a>{% else %}<span title="{{ src.title }}">{{ src.feed }}</span>{% endif %}{% endfor %}
-        </p>
-        {% endif %}
+        <div class="digest-foot">
+          <p class="digest-sources small">
+            {% for src in i.sources %}{% if let Some(u) = src.url %}<a href="{{ u }}" target="_blank" rel="noopener noreferrer" title="{{ src.title }}">{{ src.feed }} ↗</a>{% else %}<span title="{{ src.title }}">{{ src.feed }}</span>{% endif %}{% endfor %}
+          </p>
+          {{ self.feedback(si, loop.index0)|safe }}
+        </div>
       </div>
     </article>
   {% endfor %}

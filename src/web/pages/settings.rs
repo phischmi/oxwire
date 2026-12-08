@@ -18,6 +18,15 @@ pub(super) struct ModelVm {
     pub selected: bool,
 }
 
+pub(super) struct FeedbackVm {
+    pub id: i64,
+    pub more: bool,
+    pub topic: String,
+    pub headline: String,
+    pub link: String,
+    pub when: String,
+}
+
 pub(super) struct ClientVm {
     pub client_id: String,
     pub name: String,
@@ -67,7 +76,12 @@ pub(super) struct SettingsPage {
     api_provider: &'static str,
     api_openai_model: String,
     api_openai_base: String,
+    feedback: Vec<FeedbackVm>,
+    feedback_more_count: i64,
 }
+
+/// Feedback rows shown in the settings.
+const FEEDBACK_SHOWN: i64 = 50;
 
 pub(super) fn setting_meta(lang: Lang) -> [(&'static str, &'static str, &'static str); 6] {
     let p = |de, en| lang.pick(de, en);
@@ -206,7 +220,25 @@ pub(super) async fn settings_view(
         })
         .collect();
     let (sessions, last_session) = db::greader::sessions(&s.db).await?;
+    let feedback: Vec<FeedbackVm> = db::feedback::list(&s.db, FEEDBACK_SHOWN)
+        .await?
+        .into_iter()
+        .map(|f| FeedbackVm {
+            id: f.id,
+            more: f.vote > 0,
+            topic: f.topic,
+            headline: f.headline,
+            link: format!(
+                "/digests/{}#story-{}-{}",
+                f.digest_id, f.section_idx, f.item_idx
+            ),
+            when: lang.ago(f.created_at, now),
+        })
+        .collect();
+    let feedback_more_count = db::feedback::count(&s.db).await? - feedback.len() as i64;
     render(&SettingsPage {
+        feedback,
+        feedback_more_count,
         t: lang.t(),
         lang,
         title: lang.t().nav_settings.into(),
@@ -466,6 +498,22 @@ pub(super) async fn settings_reader(
         header::HeaderValue::from_static("no-store"),
     );
     Ok(resp)
+}
+
+pub(super) async fn feedback_delete(
+    State(s): State<AppState>,
+    lang: Lang,
+    headers: HeaderMap,
+    Path(id): Path<i64>,
+) -> AppResult<Response> {
+    db::feedback::delete(&s.db, id).await?;
+    if is_htmx(&headers) {
+        return Ok(Html("").into_response());
+    }
+    Ok(redirect_ok(
+        "/settings#feedback",
+        lang.pick("Feedback gelöscht.", "Feedback deleted."),
+    ))
 }
 
 #[derive(Debug, Deserialize)]

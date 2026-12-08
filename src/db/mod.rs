@@ -3,6 +3,7 @@
 pub mod api_runs;
 pub mod articles;
 pub mod digests;
+pub mod feedback;
 pub mod feeds;
 pub mod filters;
 pub mod greader;

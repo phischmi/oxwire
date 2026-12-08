@@ -18,8 +18,9 @@ in its web UI, as an Atom feed and as a feed in your reader app.
 
 - **Digest with pictures:** headlines, a few sentences per story, source links. Pictures come from the
   articles, or from the article page if the feed has none.
-- **Steerable:** fixed topics, free-text preferences ("more local news, sports only for big events")
-  and a memory of recent digests, so stories are not repeated.
+- **Steerable:** fixed topics, free-text preferences ("more local news, sports only for big events"),
+  a thumbs up or down on each story ("more / less like this") and a memory of recent digests, so
+  stories are not repeated.
 - **Reliable batches:** articles are only marked done after the digest was stored; anything that arrives
   in between waits for the next run.
 - **Read it yourself:** a web UI with keyboard shortcuts, or any reader app that speaks the Google Reader
@@ -54,7 +55,7 @@ feeds ──poller──▶ SQLite ◀── web UI, reader apps
 | Tool | Purpose |
 |---|---|
 | `get_topics` | Your topics and digest preferences |
-| `get_pending_articles` | The oldest pending articles as a batch, plus recent digest headlines. Changes nothing. |
+| `get_pending_articles` | The oldest pending articles as a batch, plus recent digest headlines and your story ratings. Changes nothing. |
 | `ack_batch` | Stores and publishes the digest, marks exactly that batch as done, returns the digest's URL |
 | `search_articles` | Full-text search for questions between digests |
 
@@ -146,8 +147,8 @@ Forgot the password? `docker compose exec oxwire /oxwire reset-password`.
 2. Under *Settings → Digest via API*, switch it on and enter the times, for example `07:00, 18:00`
    (in `OXWIRE_TIMEZONE`). Choose the model and the language of the digest.
 
-At each time, oxwire takes the pending articles, sends them to Claude with your topics, preferences and
-the headlines of the last digests, and publishes the answer like a digest from MCP. If nothing is
+At each time, oxwire takes the pending articles, sends them to Claude with your topics, preferences,
+your story ratings and the headlines of the last digests, and publishes the answer like a digest from MCP. If nothing is
 pending, no request is made. A time that was missed (machine off) is caught up within an hour. The
 dashboard shows the next run, the result of the last one and the estimated cost of the month, and
 *Create now* starts a run at once.

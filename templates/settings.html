@@ -103,6 +103,30 @@
   {% endif %}
 </div>
 
+<div class="card" id="feedback">
+  <h2>{{ t.feedback_title }}</h2>
+  <p>{{ t.feedback_intro }}</p>
+  {% if feedback.is_empty() %}
+  <p class="muted">{{ t.feedback_empty }}</p>
+  {% else %}
+  <ul class="list compact feedback-list">
+    {% for f in feedback %}
+    <li>
+      <span class="badge {% if f.more %}ok{% else %}danger{% endif %}">{% if f.more %}{{ t.feedback_more }}{% else %}{{ t.feedback_less }}{% endif %}</span>
+      <div class="grow">
+        <a href="{{ f.link }}">{{ f.headline }}</a>
+        <div class="muted small">{{ f.topic }} · {{ f.when }}</div>
+      </div>
+      <form method="post" action="/feedback/{{ f.id }}/delete" hx-post="/feedback/{{ f.id }}/delete" hx-target="closest li" hx-swap="outerHTML">
+        <button class="sm" type="submit" title="{{ t.delete }}" aria-label="{{ t.delete }}">✕</button>
+      </form>
+    </li>
+    {% endfor %}
+  </ul>
+  {% if feedback_more_count > 0 %}<p class="muted small">+ {{ feedback_more_count }}</p>{% endif %}
+  {% endif %}
+</div>
+
 <div class="card" id="login">
   <h2>{{ t.login_section }}</h2>
   {% if login_enabled %}

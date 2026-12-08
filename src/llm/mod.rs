@@ -27,7 +27,7 @@ use crate::{
     db::{self, Db, api_runs},
     digest::{
         DigestService, PendingArticle,
-        context::{DIGEST_RULES, RecentDigest, TopicInfo},
+        context::{DIGEST_RULES, FeedbackItem, RecentDigest, TopicInfo},
         doc::{DigestInput, InvalidDigest},
     },
     web::i18n::Lang,
@@ -331,6 +331,7 @@ The user message is a JSON object:
 - topics: the user's fixed topic list with descriptions; the last entry is the fallback topic.
 - preferences: the user's wishes for the digest (may be missing).
 - recent_digests: the stories of the last digests.
+- feedback: earlier stories the user rated \"more\" or \"less\" (may be missing).
 - articles: the new articles (id, feed, default_topic, title, summary, url, published_at).
 
 Rules:
@@ -346,6 +347,8 @@ struct Payload<'a> {
     #[serde(skip_serializing_if = "Option::is_none")]
     preferences: Option<&'a str>,
     recent_digests: &'a [RecentDigest],
+    #[serde(skip_serializing_if = "<[_]>::is_empty")]
+    feedback: &'a [FeedbackItem],
     articles: &'a [PendingArticle],
 }
 
@@ -613,6 +616,7 @@ impl DigestRunner {
         let topics = self.digest.topic_list().await?;
         let preferences = self.digest.preferences().await?;
         let recent = self.digest.recent_digests().await?;
+        let feedback = self.digest.feedback().await?;
         let system = system_prompt(st.lang.unwrap_or(Lang::En));
         let schema = digest_schema();
         let mut note: Option<String> = None;
@@ -623,6 +627,7 @@ impl DigestRunner {
                 topics: &topics,
                 preferences: preferences.as_deref(),
                 recent_digests: &recent,
+                feedback: &feedback,
                 articles: &batch.articles,
             })?;
             if let Some(n) = &note {

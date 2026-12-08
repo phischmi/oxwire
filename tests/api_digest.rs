@@ -184,7 +184,34 @@ async fn a_run_publishes_the_digest_and_acknowledges_the_batch() {
     let payload: Value = serde_json::from_str(user).unwrap();
     assert_eq!(payload["articles"].as_array().unwrap().len(), 3);
     assert_eq!(payload["topics"][0]["name"], "Other");
+    assert!(payload.get("feedback").is_none(), "no feedback yet");
     assert!(body["system"].as_str().unwrap().contains("in English"));
+
+    // A rated story goes into the next request.
+    db::feedback::toggle(
+        &t.db,
+        db::feedback::StoryRef {
+            digest_id: digest.id,
+            section: 0,
+            item: 0,
+        },
+        "Other",
+        "Meldung",
+        1,
+    )
+    .await
+    .unwrap();
+    common::add_articles(&t.db, feed, "Neu", 1).await;
+    mock.answer(200, reply(story_digest(&[ids[2] + 1])));
+    runner(&t, &cfg).run(Trigger::Manual).await.unwrap();
+    let reqs = mock.requests();
+    let user = reqs[1].1["messages"][0]["content"].as_str().unwrap();
+    let payload: Value = serde_json::from_str(user).unwrap();
+    assert_eq!(
+        payload["feedback"][0],
+        json!({"rating": "more", "topic": "Other", "headline": "Meldung",
+               "rated_at": payload["feedback"][0]["rated_at"]})
+    );
 
     let run = db::api_runs::last(&t.db).await.unwrap().unwrap();
     assert_eq!(

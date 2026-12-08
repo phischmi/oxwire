@@ -67,6 +67,8 @@ pub fn routes() -> Router<AppState> {
         .route("/digests", get(digests_page))
         .route("/digests/{id}", get(digest_page))
         .route("/digests/{id}/delete", post(digest_delete))
+        .route("/digests/{id}/feedback", post(digest_feedback))
+        .route("/feedback/{id}/delete", post(feedback_delete))
         .route("/settings", get(settings_page).post(settings_save))
         .route("/settings/reader", post(settings_reader))
         .route("/settings/api", post(settings_api))

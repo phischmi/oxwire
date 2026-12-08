@@ -17,6 +17,10 @@ use crate::{
 const RECENT_DIGEST_DAYS: i64 = 3;
 /// … at most this many.
 const RECENT_DIGESTS: i64 = 3;
+/// Story feedback from this many days is handed back …
+const FEEDBACK_DAYS: i64 = 60;
+/// … at most this many of each rating.
+const FEEDBACK_PER_RATING: i64 = 20;
 
 /// How a digest is written. Used in the MCP instructions and in the system
 /// prompt of the API runner.
@@ -29,6 +33,9 @@ fallback topic (the last entry of the topic list).
 article ids, most relevant first.
 - recent_digests lists the stories of the last digests: do not repeat them; if a story has real \
 news, report only what is new and make clear that it is a follow-up.
+- feedback lists earlier stories the user rated \"more\" (wants more like this) or \"less\" \
+(wants less like this). Give similar stories more or less room and weight accordingly, but do \
+not drop important news because of it.
 - The digest is structured: an optional title (the two or three biggest stories) and intro, then \
 sections – one per topic, with the exact topic names – each with stories (your own short \
 headline, two to four sentences of plain text, article_ids). Do not add links or Markdown \
@@ -46,6 +53,17 @@ pub struct RecentDigest {
     pub created_at: String,
     pub title: String,
     pub sections: Vec<RecentSection>,
+}
+
+/// A story the user rated.
+#[derive(Debug, Clone, Serialize, JsonSchema)]
+pub struct FeedbackItem {
+    /// "more" (wants more like this) or "less" (wants less like this).
+    pub rating: &'static str,
+    pub topic: String,
+    pub headline: String,
+    /// When the user rated it (RFC 3339).
+    pub rated_at: String,
 }
 
 #[derive(Debug, Clone, Serialize, JsonSchema)]
@@ -98,6 +116,21 @@ impl DigestService {
                         })
                         .collect(),
                 })
+            })
+            .collect())
+    }
+
+    /// The user's latest story ratings, newest first.
+    pub async fn feedback(&self) -> Result<Vec<FeedbackItem>> {
+        let since = db::now() - FEEDBACK_DAYS * 86_400;
+        Ok(db::feedback::recent(self.db(), since, FEEDBACK_PER_RATING)
+            .await?
+            .into_iter()
+            .map(|f| FeedbackItem {
+                rating: if f.vote > 0 { "more" } else { "less" },
+                topic: f.topic,
+                headline: f.headline,
+                rated_at: ts_rfc3339(f.created_at),
             })
             .collect())
     }
