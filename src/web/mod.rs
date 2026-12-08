@@ -115,6 +115,7 @@ pub fn router(state: AppState, shutdown: CancellationToken) -> Router {
         .route("/healthz", get(healthz))
         .route("/feed/{token}/digests.atom", get(pages::digest_atom))
         .route("/static/{file}", get(static_file))
+        .route("/sw.js", get(service_worker))
         .layer(SetResponseHeaderLayer::if_not_present(
             header::X_CONTENT_TYPE_OPTIONS,
             HeaderValue::from_static("nosniff"),
@@ -199,6 +200,19 @@ async fn healthz(State(s): State<AppState>) -> Response {
                 .into_response()
         }
     }
+}
+
+/// Served from the root so it may handle the whole site (scope `/`), and
+/// revalidated so browsers pick up a new version.
+async fn service_worker() -> Response {
+    (
+        [
+            (header::CONTENT_TYPE, "text/javascript; charset=utf-8"),
+            (header::CACHE_CONTROL, "no-cache"),
+        ],
+        include_bytes!("../../static/sw.js").as_slice(),
+    )
+        .into_response()
 }
 
 async fn static_file(axum::extract::Path(name): axum::extract::Path<String>) -> Response {

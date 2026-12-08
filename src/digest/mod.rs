@@ -11,6 +11,7 @@
 //!
 //! The MCP tools are a thin layer over this service.
 
+pub mod context;
 pub mod doc;
 
 /// SQL condition for "a digest run still has to cover this article" on
@@ -45,6 +46,8 @@ pub const BATCH_TTL_DAYS: i64 = 7;
 pub struct DigestService {
     db: Db,
     cfg: Arc<Config>,
+    /// Ids of newly published digests (for push notifications).
+    published: tokio::sync::broadcast::Sender<i64>,
 }
 
 #[derive(Debug, Clone, Serialize, JsonSchema)]
@@ -113,6 +116,10 @@ pub struct AckOutcome {
     pub still_pending: i64,
     /// Human-readable summary of what happened.
     pub message: String,
+    /// Id of the archived digest (internal; the assistant gets `digest_url`).
+    #[serde(skip)]
+    #[schemars(skip)]
+    pub digest_id: Option<i64>,
 }
 
 #[derive(sqlx::FromRow)]
@@ -144,7 +151,21 @@ pub struct HousekeepingReport {
 
 impl DigestService {
     pub fn new(db: Db, cfg: Arc<Config>) -> Self {
-        Self { db, cfg }
+        Self {
+            db,
+            cfg,
+            published: tokio::sync::broadcast::channel(16).0,
+        }
+    }
+
+    /// Receives the id of every digest published from now on.
+    pub fn subscribe_published(&self) -> tokio::sync::broadcast::Receiver<i64> {
+        self.published.subscribe()
+    }
+
+    fn announce(&self, digest_id: i64) {
+        // No receiver (push not running) is fine.
+        let _ = self.published.send(digest_id);
     }
 
     pub fn db(&self) -> &Db {
@@ -286,6 +307,7 @@ impl DigestService {
                 acked_at: None,
                 digest_archived: false,
                 digest_url: None,
+                digest_id: None,
                 warnings,
                 still_pending,
                 message: format!(
@@ -315,8 +337,11 @@ impl DigestService {
                     .execute(&mut *tx)
                     .await?;
                 digest_id = Some(id);
+                tx.commit().await?;
+                self.announce(id);
+            } else {
+                tx.commit().await?;
             }
-            tx.commit().await?;
             let still_pending = self.count_pending().await?;
             return Ok(AckOutcome {
                 status: AckStatus::AlreadyAcknowledged,
@@ -326,6 +351,7 @@ impl DigestService {
                 acked_at: Some(ts_rfc3339(acked_at)),
                 digest_archived: digest_id.is_some(),
                 digest_url: digest_id.map(url_of),
+                digest_id,
                 warnings,
                 still_pending,
                 message: format!(
@@ -377,6 +403,9 @@ impl DigestService {
             .execute(&mut *tx)
             .await?;
         tx.commit().await?;
+        if let Some(id) = digest_id {
+            self.announce(id);
+        }
 
         let still_pending = self.count_pending().await?;
         let already_acked = members - acked_now;
@@ -389,6 +418,7 @@ impl DigestService {
             acked_at: Some(ts_rfc3339(now)),
             digest_archived: digest_id.is_some(),
             digest_url: digest_id.map(url_of),
+            digest_id,
             warnings,
             still_pending,
             message: format!(

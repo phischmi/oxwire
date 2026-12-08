@@ -31,6 +31,7 @@ mod articles;
 mod dashboard;
 mod digests;
 mod feeds;
+mod push;
 mod settings;
 mod topics;
 
@@ -39,6 +40,7 @@ use dashboard::*;
 pub use digests::digest_atom;
 use digests::*;
 use feeds::*;
+use push::*;
 use settings::*;
 use topics::*;
 
@@ -67,10 +69,18 @@ pub fn routes() -> Router<AppState> {
         .route("/digests", get(digests_page))
         .route("/digests/{id}", get(digest_page))
         .route("/digests/{id}/delete", post(digest_delete))
+        .route("/digests/{id}/feedback", post(digest_feedback))
+        .route("/feedback/{id}/delete", post(feedback_delete))
         .route("/settings", get(settings_page).post(settings_save))
         .route("/settings/reader", post(settings_reader))
+        .route("/settings/api", post(settings_api))
+        .route("/api-digest/run", post(api_digest_run))
         .route("/settings/clients/revoke", post(client_revoke))
         .route("/settings/ack-all", post(ack_all))
+        .route("/push/subscribe", post(push_subscribe))
+        .route("/push/unsubscribe", post(push_unsubscribe))
+        .route("/push/test", post(push_test))
+        .route("/push/{id}/delete", post(push_delete))
 }
 
 // ---------------------------------------------------------------------------

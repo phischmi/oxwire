@@ -44,6 +44,128 @@
   </form>
 </div>
 
+<div class="card" id="api-digest">
+  <h2>{{ t.api_digest }}</h2>
+  <p>{{ t.api_digest_intro }}</p>
+  {% if api_configured %}
+  <form method="post" action="/settings/api">
+    <div class="form-row">
+      <input type="hidden" name="enabled" value="0">
+      <label class="check"><input type="checkbox" name="enabled" value="1" {% if api_enabled %}checked{% endif %}> {{ t.api_enabled_label }}</label>
+    </div>
+    <div class="form-grid">
+      <div>
+        <label for="api-times">{{ t.api_times_label }}</label>
+        <input id="api-times" name="times" type="text" value="{{ api_times }}" placeholder="07:00, 18:00" maxlength="200" autocomplete="off">
+        <div class="hint">{{ t.api_times_hint }}</div>
+      </div>
+      <div>
+        <label for="api-lang">{{ t.api_lang_label }}</label>
+        <select id="api-lang" name="lang">
+          <option value="de" {% if api_lang == "de" %}selected{% endif %}>Deutsch</option>
+          <option value="en" {% if api_lang == "en" %}selected{% endif %}>English</option>
+        </select>
+      </div>
+    </div>
+    {% if api_has_claude && api_has_openai %}
+    <div class="form-row">
+      <label>{{ t.api_provider_label }}</label>
+      <label class="check"><input type="radio" name="provider" value="anthropic" {% if api_provider == "anthropic" %}checked{% endif %}> {{ t.api_provider_claude }}</label>
+      <label class="check"><input type="radio" name="provider" value="openai" {% if api_provider == "openai" %}checked{% endif %}> {{ t.api_provider_openai }}</label>
+    </div>
+    {% else if api_has_claude %}
+    <input type="hidden" name="provider" value="anthropic">
+    {% else %}
+    <input type="hidden" name="provider" value="openai">
+    {% endif %}
+    <div class="form-grid">
+      {% if api_has_claude %}
+      <div>
+        <label for="api-model">{{ t.api_model_label }}{% if api_has_openai %} ({{ t.api_provider_claude }}){% endif %}</label>
+        <select id="api-model" name="model">
+          {% for m in api_models %}<option value="{{ m.id }}" {% if m.selected %}selected{% endif %}>{{ m.label }}</option>{% endfor %}
+        </select>
+        <div class="hint">{{ t.api_model_hint }}</div>
+      </div>
+      {% endif %}
+      {% if api_has_openai %}
+      <div>
+        <label for="api-openai-model">{{ t.api_model_label }}{% if api_has_claude %} ({{ t.api_provider_openai }}){% endif %}</label>
+        <input id="api-openai-model" name="openai_model" type="text" value="{{ api_openai_model }}" placeholder="gpt-5-mini, llama3.3, …" maxlength="100" autocomplete="off">
+        <div class="hint">{{ t.api_openai_model_hint }} <code class="mono break">{{ api_openai_base }}</code></div>
+      </div>
+      {% endif %}
+    </div>
+    <div class="form-actions"><button class="primary" type="submit">{{ t.save }}</button></div>
+  </form>
+  {% else %}
+  <p class="muted">{{ t.api_key_missing }}</p>
+  {% endif %}
+</div>
+
+<div class="card" id="push">
+  <h2>{{ t.push_title }}</h2>
+  <p>{{ t.push_intro }}</p>
+  {% if !push_secure %}
+  <p class="muted">{{ t.push_needs_https }}</p>
+  {% else if !push_key.is_empty() %}
+  <div id="push-box" data-key="{{ push_key }}">
+    <p id="push-unsupported" class="muted" hidden>{{ t.push_unsupported }}</p>
+    <p id="push-denied" class="muted" hidden>{{ t.push_denied }}</p>
+    <p id="push-active" class="push-active" hidden>✓ {{ t.push_active_here }}</p>
+    <div class="form-actions">
+      <button type="button" class="primary" id="push-on" hidden>{{ t.push_enable }}</button>
+      <button type="button" id="push-off" hidden>{{ t.push_disable }}</button>
+    </div>
+  </div>
+  {% endif %}
+  <h3 class="mt">{{ t.push_devices }}</h3>
+  {% if push_devices.is_empty() %}
+  <p class="muted">{{ t.push_none }}</p>
+  {% else %}
+  <ul class="list compact push-list">
+    {% for d in push_devices %}
+    <li>
+      <div class="grow">
+        <strong>{{ d.label }}</strong>
+        <div class="small {% if d.failing %}text-danger{% else %}muted{% endif %} break">{{ d.since }}{% if !d.status.is_empty() %} · {{ d.status }}{% endif %}</div>
+      </div>
+      <form method="post" action="/push/{{ d.id }}/delete" hx-post="/push/{{ d.id }}/delete" hx-target="closest li" hx-swap="outerHTML">
+        <button class="sm" type="submit">{{ t.push_remove }}</button>
+      </form>
+    </li>
+    {% endfor %}
+  </ul>
+  <form method="post" action="/push/test" class="form-actions">
+    <button type="submit">{{ t.push_test }}</button>
+  </form>
+  {% endif %}
+</div>
+
+<div class="card" id="feedback">
+  <h2>{{ t.feedback_title }}</h2>
+  <p>{{ t.feedback_intro }}</p>
+  {% if feedback.is_empty() %}
+  <p class="muted">{{ t.feedback_empty }}</p>
+  {% else %}
+  <ul class="list compact feedback-list">
+    {% for f in feedback %}
+    <li>
+      <span class="badge {% if f.more %}ok{% else %}danger{% endif %}">{% if f.more %}{{ t.feedback_more }}{% else %}{{ t.feedback_less }}{% endif %}</span>
+      <div class="grow">
+        <a href="{{ f.link }}">{{ f.headline }}</a>
+        <div class="muted small">{{ f.topic }} · {{ f.when }}</div>
+      </div>
+      <form method="post" action="/feedback/{{ f.id }}/delete" hx-post="/feedback/{{ f.id }}/delete" hx-target="closest li" hx-swap="outerHTML">
+        <button class="sm" type="submit" title="{{ t.delete }}" aria-label="{{ t.delete }}">✕</button>
+      </form>
+    </li>
+    {% endfor %}
+  </ul>
+  {% if feedback_more_count > 0 %}<p class="muted small">+ {{ feedback_more_count }}</p>{% endif %}
+  {% endif %}
+</div>
+
 <div class="card" id="login">
   <h2>{{ t.login_section }}</h2>
   {% if login_enabled %}

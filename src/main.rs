@@ -101,6 +101,16 @@ async fn serve() -> Result<()> {
 
     let poller = tokio::spawn(state.poller.clone().run(shutdown.clone()));
     let housekeeping = tokio::spawn(state.digest.clone().run_housekeeping(shutdown.clone()));
+    if state.api.configured() {
+        info!("Claude API key found – scheduled API digests available");
+    }
+    tokio::spawn(state.api.clone().run_scheduler(shutdown.clone()));
+    tokio::spawn(
+        state
+            .push
+            .clone()
+            .run(state.digest.subscribe_published(), shutdown.clone()),
+    );
 
     let app = web::router(state, shutdown.clone());
     let listener = tokio::net::TcpListener::bind(cfg.bind)

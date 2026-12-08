@@ -28,6 +28,19 @@
     <div class="stat-value">{{ unread }}</div>
     <div class="stat-sub">{{ t.read_now }} →</div>
   </a>
+  {% if let Some(a) = api %}
+  <div class="card {{ a.class }}">
+    <div class="stat-label">{{ t.api_digest }}</div>
+    <div class="stat-value">{{ a.headline }}</div>
+    {% if !a.headline_sub.is_empty() %}<div class="stat-sub">{{ a.headline_sub }}</div>{% endif %}
+    <div class="stat-sub">{{ a.last }}</div>
+    {% if let Some(e) = a.error %}<div class="stat-sub small break"><strong>{{ e }}</strong></div>{% endif %}
+    <div class="stat-sub">{{ a.month }}</div>
+    <form method="post" action="/api-digest/run" class="mt-s">
+      <button class="sm" type="submit" {% if a.running %}disabled{% endif %}>{{ t.api_run_now }}</button>
+    </form>
+  </div>
+  {% endif %}
   <div class="card {% if !failing.is_empty() %}warn{% endif %}">
     <div class="stat-label">{{ t.nav_feeds }}</div>
     <div class="stat-value">{{ feed_count }}</div>

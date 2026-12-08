@@ -1,6 +1,6 @@
 [package]
 name = "oxwire"
-version = "0.5.4"
+version = "0.6.0"
 edition = "2024"
 description = "Self-hosted RSS aggregator with an MCP interface for AI-written digests"
 license = "AGPL-3.0-or-later"
@@ -21,6 +21,7 @@ quick-xml = "0.42"
 rand = "0.10"
 reqwest = { version = "0.13", default-features = false, features = ["rustls-no-provider", "gzip", "brotli", "deflate", "http2", "charset", "json", "form", "query"] }
 rustls = { version = "0.23", default-features = false, features = ["ring", "std", "tls12", "logging"] }
+ring = "0.17"
 rmcp = { version = "3.12", features = ["server", "macros", "transport-streamable-http-server"] }
 schemars = "1"
 serde = { version = "1", features = ["derive"] }

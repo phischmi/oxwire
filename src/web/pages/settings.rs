@@ -12,6 +12,21 @@ pub(super) struct SettingVm {
     pub max: i64,
 }
 
+pub(super) struct ModelVm {
+    pub id: &'static str,
+    pub label: String,
+    pub selected: bool,
+}
+
+pub(super) struct FeedbackVm {
+    pub id: i64,
+    pub more: bool,
+    pub topic: String,
+    pub headline: String,
+    pub link: String,
+    pub when: String,
+}
+
 pub(super) struct ClientVm {
     pub client_id: String,
     pub name: String,
@@ -51,7 +66,25 @@ pub(super) struct SettingsPage {
     login_enabled: bool,
     login_sessions: i64,
     min_password_len: usize,
+    api_configured: bool,
+    api_enabled: bool,
+    api_times: String,
+    api_models: Vec<ModelVm>,
+    api_lang: &'static str,
+    api_has_claude: bool,
+    api_has_openai: bool,
+    api_provider: &'static str,
+    api_openai_model: String,
+    api_openai_base: String,
+    feedback: Vec<FeedbackVm>,
+    feedback_more_count: i64,
+    push_key: String,
+    push_devices: Vec<PushDeviceVm>,
+    push_secure: bool,
 }
+
+/// Feedback rows shown in the settings.
+const FEEDBACK_SHOWN: i64 = 50;
 
 pub(super) fn setting_meta(lang: Lang) -> [(&'static str, &'static str, &'static str); 6] {
     let p = |de, en| lang.pick(de, en);
@@ -176,8 +209,51 @@ pub(super) async fn settings_view(
         })
         .collect();
     let open = s.digest.count_pending().await?;
+    let api = s.api.settings().await?;
+    let api_models = crate::llm::MODELS
+        .iter()
+        .map(|m| ModelVm {
+            id: m.id,
+            label: format!(
+                "{} · {}",
+                m.label,
+                per_digest(lang, crate::llm::cost(m.id, 30_000, 4_000))
+            ),
+            selected: m.id == api.model,
+        })
+        .collect();
     let (sessions, last_session) = db::greader::sessions(&s.db).await?;
+    let feedback: Vec<FeedbackVm> = db::feedback::list(&s.db, FEEDBACK_SHOWN)
+        .await?
+        .into_iter()
+        .map(|f| FeedbackVm {
+            id: f.id,
+            more: f.vote > 0,
+            topic: f.topic,
+            headline: f.headline,
+            link: format!(
+                "/digests/{}#story-{}-{}",
+                f.digest_id, f.section_idx, f.item_idx
+            ),
+            when: lang.ago(f.created_at, now),
+        })
+        .collect();
+    let feedback_more_count = db::feedback::count(&s.db).await? - feedback.len() as i64;
+    let push_key = match s.push.public_key().await {
+        Ok(k) => k,
+        Err(e) => {
+            tracing::error!(error = ?e, "VAPID key unavailable");
+            String::new()
+        }
+    };
+    let push_secure = s.cfg.public_url.scheme() == "https"
+        || matches!(s.cfg.public_url.host_str(), Some("localhost" | "127.0.0.1"));
     render(&SettingsPage {
+        push_key,
+        push_devices: push_devices(s, lang).await?,
+        push_secure,
+        feedback,
+        feedback_more_count,
         t: lang.t(),
         lang,
         title: lang.t().nav_settings.into(),
@@ -225,7 +301,121 @@ pub(super) async fn settings_view(
         login_enabled: s.cfg.ui_auth == crate::config::UiAuth::Password,
         login_sessions: db::ui_sessions::count(&s.db).await?,
         min_password_len: crate::auth::login::MIN_LEN,
+        api_configured: s.api.configured(),
+        api_enabled: api.enabled,
+        api_times: api.times_text(),
+        api_models,
+        api_lang: api.lang.unwrap_or(lang).code(),
+        api_has_claude: s.api.providers().0,
+        api_has_openai: s.api.providers().1,
+        api_provider: api.provider.as_str(),
+        api_openai_base: s
+            .cfg
+            .openai_base_url
+            .clone()
+            .unwrap_or_else(|| crate::llm::openai::DEFAULT_BASE_URL.into()),
+        api_openai_model: api.openai_model,
     })
+}
+
+/// Rough cost of one digest: "ca. 0,10 $" / "about $0.10"
+fn per_digest(lang: Lang, usd: f64) -> String {
+    match (lang, usd < 0.01) {
+        (Lang::De, true) => "unter 1 Cent".into(),
+        (Lang::En, true) => "under 1 cent".into(),
+        (Lang::De, false) => format!("ca. {}", money(lang, usd)),
+        (Lang::En, false) => format!("about {}", money(lang, usd)),
+    }
+}
+
+/// "0,84 $" / "$0.84"
+pub(super) fn money(lang: Lang, usd: f64) -> String {
+    match lang {
+        Lang::De => format!("{usd:.2} $").replace('.', ","),
+        Lang::En => format!("${usd:.2}"),
+    }
+}
+
+pub(super) async fn settings_api(
+    State(s): State<AppState>,
+    lang: Lang,
+    Form(form): Form<Vec<(String, String)>>,
+) -> AppResult<Response> {
+    const BACK: &str = "/settings#api-digest";
+    // A checkbox comes with a hidden "0" before it, so look at all values.
+    let values = |key: &'static str| {
+        form.iter()
+            .filter(move |(k, _)| k == key)
+            .map(|(_, v)| v.as_str())
+    };
+    let field = |key: &'static str| values(key).next_back().unwrap_or_default();
+    let times = match crate::llm::parse_times(field("times")) {
+        Ok(t) => t,
+        Err(bad) => {
+            return Ok(redirect_err(
+                BACK,
+                &match lang {
+                    Lang::De => format!(
+                        "Ungültige Uhrzeit {bad}. Schreib sie als HH:MM, z. B. 07:00, 18:00."
+                    ),
+                    Lang::En => {
+                        format!("Invalid time {bad}. Write times as HH:MM, e.g. 07:00, 18:00.")
+                    }
+                },
+            ));
+        }
+    };
+    let enabled = values("enabled").any(|v| v == "1");
+    if enabled && times.is_empty() {
+        return Ok(redirect_err(
+            BACK,
+            lang.pick(
+                "Gib mindestens eine Uhrzeit an.",
+                "Enter at least one time.",
+            ),
+        ));
+    }
+    let (has_claude, has_openai) = s.api.providers();
+    let provider = match crate::llm::Provider::parse(field("provider")) {
+        Some(p) => p,
+        None if has_claude => crate::llm::Provider::Anthropic,
+        None => crate::llm::Provider::OpenAi,
+    };
+    let openai_model = field("openai_model").trim();
+    if enabled && has_openai && provider == crate::llm::Provider::OpenAi && openai_model.is_empty()
+    {
+        return Ok(redirect_err(
+            BACK,
+            lang.pick(
+                "Gib den Namen des Modells an, z. B. gpt-5-mini oder llama3.3.",
+                "Enter the model name, e.g. gpt-5-mini or llama3.3.",
+            ),
+        ));
+    }
+    let current = s.api.settings().await?;
+    let settings = crate::llm::ApiSettings {
+        enabled,
+        times,
+        provider,
+        model: crate::llm::model_info(field("model"))
+            .map_or(current.model.as_str(), |m| m.id)
+            .into(),
+        openai_model: if has_openai {
+            crate::text::truncate(openai_model, 100)
+        } else {
+            current.openai_model
+        },
+        lang: Some(if field("lang") == "en" {
+            Lang::En
+        } else {
+            Lang::De
+        }),
+    };
+    settings.save(&s.db, s.cfg.timezone).await?;
+    Ok(redirect_ok(
+        BACK,
+        lang.pick("Einstellungen gespeichert.", "Settings saved."),
+    ))
 }
 
 pub(super) async fn settings_page(
@@ -323,6 +513,22 @@ pub(super) async fn settings_reader(
         header::HeaderValue::from_static("no-store"),
     );
     Ok(resp)
+}
+
+pub(super) async fn feedback_delete(
+    State(s): State<AppState>,
+    lang: Lang,
+    headers: HeaderMap,
+    Path(id): Path<i64>,
+) -> AppResult<Response> {
+    db::feedback::delete(&s.db, id).await?;
+    if is_htmx(&headers) {
+        return Ok(Html("").into_response());
+    }
+    Ok(redirect_ok(
+        "/settings#feedback",
+        lang.pick("Feedback gelöscht.", "Feedback deleted."),
+    ))
 }
 
 #[derive(Debug, Deserialize)]

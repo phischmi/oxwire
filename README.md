@@ -8,17 +8,21 @@ A self-hosted RSS/Atom aggregator that lets an AI assistant write your news dige
 container image of about 5 MB (compressed). There is no database server, no runtime and no JavaScript
 build. Images for amd64 and arm64 run comfortably on a NAS, a small home server or a Raspberry Pi.
 
-oxwire collects articles from your feeds and offers them to an assistant such as Claude through an
-MCP server. In scheduled runs, the assistant sorts new articles into your topics, merges reports about
-the same story and sends back a structured digest. oxwire lays it out as cards with pictures and sources
-and publishes it in its web UI, as an Atom feed and as a feed in your reader app.
+oxwire collects articles from your feeds and has Claude turn them into a digest at the times you choose:
+either oxwire calls the Claude API itself, or Claude fetches the articles through oxwire's MCP server in
+a scheduled task. Claude sorts new articles into your topics, merges reports about the same story and
+sends back a structured digest. oxwire lays it out as cards with pictures and sources and publishes it
+in its web UI, as an Atom feed and as a feed in your reader app.
 
 ![Demo: feeds arrive, Claude writes the digest over MCP, oxwire lays it out with pictures and sources](docs/demo.gif)
 
 - **Digest with pictures:** headlines, a few sentences per story, source links. Pictures come from the
   articles, or from the article page if the feed has none.
-- **Steerable:** fixed topics, free-text preferences ("more local news, sports only for big events")
-  and a memory of recent digests, so stories are not repeated.
+- **Steerable:** fixed topics, free-text preferences ("more local news, sports only for big events"),
+  a thumbs up or down on each story ("more / less like this") and a memory of recent digests, so
+  stories are not repeated.
+- **Push notifications:** the browser or the installed web app (Android, iOS 16.4+, desktop) tells
+  you when a new digest is ready. No third-party account needed.
 - **Reliable batches:** articles are only marked done after the digest was stored; anything that arrives
   in between waits for the next run.
 - **Read it yourself:** a web UI with keyboard shortcuts, or any reader app that speaks the Google Reader
@@ -43,7 +47,7 @@ and publishes it in its web UI, as an Atom feed and as a feed in your reader app
 ```
 feeds ──poller──▶ SQLite ◀── web UI, reader apps
                     ▲
-                    │ MCP (OAuth)
+                    │ MCP (OAuth), or oxwire calls the Claude API itself
                     ▼
    assistant: get_topics → get_pending_articles → write digest → ack_batch(digest)
                     │
@@ -53,7 +57,7 @@ feeds ──poller──▶ SQLite ◀── web UI, reader apps
 | Tool | Purpose |
 |---|---|
 | `get_topics` | Your topics and digest preferences |
-| `get_pending_articles` | The oldest pending articles as a batch, plus recent digest headlines. Changes nothing. |
+| `get_pending_articles` | The oldest pending articles as a batch, plus recent digest headlines and your story ratings. Changes nothing. |
 | `ack_batch` | Stores and publishes the digest, marks exactly that batch as done, returns the digest's URL |
 | `search_articles` | Full-text search for questions between digests |
 
@@ -77,13 +81,22 @@ does not pile up forever.
 
 ## Requirements
 
-- **Docker** on a machine that is always on (amd64 or arm64).
-- **A public HTTPS address.** Claude connects to oxwire from Anthropic's servers, not from your
-  network, so `https://<your-host>/mcp` must be reachable from the internet: through a reverse proxy
-  with a certificate (Traefik, Caddy, nginx, …) or a tunnel such as Cloudflare Tunnel. The web UI has
-  its own sign-in, the MCP endpoint uses OAuth, and the reader API has its own password.
-- **For automatic digests, a Claude plan with custom connectors and scheduled tasks.** Any other MCP
-  client works too, but then you start the digest runs yourself.
+**Docker** on a machine that is always on (amd64 or arm64), and one of two ways to Claude:
+
+- **Claude API** ([setup](#digests-via-an-api)): an API key from the Claude Console. oxwire
+  writes the digests itself at fixed times. A machine in your home network is enough; no public
+  address is needed. Billed per token, separately from a Claude subscription: roughly US$0.10 per
+  digest with Claude Sonnet 5.5. Instead of Claude, any **OpenAI-compatible API** works the same
+  way: OpenAI, or a local model through Ollama or LM Studio.
+- **MCP** ([setup](#connect-claude-over-mcp)): a Claude plan with custom connectors and scheduled
+  tasks, and **a public HTTPS address**. Claude connects to oxwire from Anthropic's servers, not from
+  your network, so `https://<your-host>/mcp` must be reachable from the internet: through a reverse
+  proxy with a certificate (Traefik, Caddy, nginx, …) or a tunnel such as Cloudflare Tunnel. Any
+  other MCP client works too, but then you start the digest runs yourself.
+
+Both can be used side by side, for example the API for the digests and MCP for questions about your
+articles. The web UI has its own sign-in, the MCP endpoint uses OAuth, and the reader API has its own
+password.
 
 ## Setup
 
@@ -125,7 +138,43 @@ does not pile up forever.
 Update with `docker compose pull && docker compose up -d`; database migrations run on start.
 Forgot the password? `docker compose exec oxwire /oxwire reset-password`.
 
-## Connect Claude
+## Digests via an API
+
+1. Create an API key in the [Claude Console](https://platform.claude.com/) and add it to `.env`:
+   ```
+   OXWIRE_ANTHROPIC_API_KEY=sk-ant-…
+   ```
+   Then recreate the container (`docker compose up -d`; a restart alone does not read `.env` again).
+   The key stays in the environment; it is never stored in the database or shown in the web UI.
+2. Under *Settings → Digest via API*, switch it on and enter the times, for example `07:00, 18:00`
+   (in `OXWIRE_TIMEZONE`). Choose the model and the language of the digest.
+
+At each time, oxwire takes the pending articles, sends them to Claude with your topics, preferences,
+your story ratings and the headlines of the last digests, and publishes the answer like a digest from MCP. If nothing is
+pending, no request is made. A time that was missed (machine off) is caught up within an hour. The
+dashboard shows the next run, the result of the last one and the estimated cost of the month, and
+*Create now* starts a run at once.
+
+| Model | Rough cost per digest¹ |
+|---|---|
+| Claude Sonnet 5.5 (default) | US$0.10 |
+| Claude Opus 5.5 | US$0.20 |
+| Claude Haiku 5.5 | under 1 cent |
+
+¹ 150 articles with teasers, about 30,000 input and 4,000 output tokens, at list prices. With full
+text, considerably more.
+
+**OpenAI-compatible APIs.** Set `OXWIRE_OPENAI_API_KEY` for OpenAI, or `OXWIRE_OPENAI_BASE_URL` for
+another server, e.g. `http://ollama:11434/v1` for Ollama (no key needed) or
+`https://openrouter.ai/api/v1` with a key. Under *Settings → Digest via API*, enter the model name
+as the server knows it (`gpt-5-mini`, `llama3.3`, …); with both APIs configured, you choose which
+one writes. oxwire asks for a strict JSON answer; for these models the dashboard shows tokens, not
+cost. Local models need a large context window: 150 articles are about 30,000 tokens, while Ollama
+uses a much smaller window by default. Raise it on the Ollama server (`OLLAMA_CONTEXT_LENGTH=32768`)
+or lower the batch limit under *Settings*, otherwise articles are cut off. Small models also sort and
+merge noticeably worse than Claude.
+
+## Connect Claude over MCP
 
 1. In Claude, add a custom connector with the URL `https://<OXWIRE_HOST>/mcp` and OAuth
    (no client ID needed). Approve the request on oxwire's consent page.
@@ -157,6 +206,22 @@ Under *Settings → Reader apps*, pick a user name and generate a password. In t
 **FreshRSS** / Google Reader account with `https://<OXWIRE_HOST>` (or `…/api/greader.php`). Feeds,
 read and starred state sync both ways; a feed's default topic shows up as a folder. Digests arrive as
 the feed "oxwire Digest".
+
+## Push notifications
+
+Under *Settings → Push notifications*, choose *Turn on for this device* and allow notifications.
+Each new digest then arrives as a notification on that device; tapping it opens the digest. Several
+digests from one run come as a single notification.
+
+- **HTTPS** is required (`OXWIRE_PUBLIC_URL` with `https://`), as for any web app feature of this kind.
+- **iPhone / iPad** (iOS 16.4 or later): first add oxwire to the home screen (Safari → *Share* →
+  *Add to Home Screen*), open it from there and turn notifications on in its settings.
+- **Android:** works in Chrome, Firefox and Samsung Internet, installed as an app or not.
+
+oxwire signs the messages with its own key (VAPID, created on first use and kept in the database) and
+encrypts them for each device, so the browser's push service (Google, Mozilla, Apple, Microsoft) only
+passes on ciphertext. oxwire needs outbound HTTPS to that service. A device the push service no longer
+knows is removed automatically; the settings show every device with its last delivery or error.
 
 ## Development
 

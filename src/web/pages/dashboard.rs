@@ -23,6 +23,178 @@ pub(super) struct DashboardPage {
     failing: Vec<FeedVm>,
     recent: Vec<ArticleVm>,
     last_digest: Option<(i64, String, String)>,
+    api: Option<ApiCardVm>,
+}
+
+/// The "Digest via API" card; only shown when an API key is configured.
+pub(super) struct ApiCardVm {
+    class: &'static str,
+    headline: String,
+    headline_sub: String,
+    last: String,
+    error: Option<String>,
+    month: String,
+    running: bool,
+}
+
+async fn api_card(s: &AppState, lang: Lang, now: i64) -> AppResult<Option<ApiCardVm>> {
+    use chrono::{Datelike, TimeZone, Utc};
+    if !s.api.configured() {
+        return Ok(None);
+    }
+    let st = s.api.settings().await?;
+    let running = s.api.is_running();
+    let tz = s.cfg.timezone;
+    let local_now = Utc::now().with_timezone(&tz);
+    let next = st
+        .enabled
+        .then(|| crate::llm::next_run(local_now, &st.times))
+        .flatten();
+    let (headline, headline_sub) = match (running, next) {
+        (true, _) => (lang.t().api_running.to_string(), String::new()),
+        (false, Some(n)) => (
+            format!(
+                "{} {}",
+                if n.date_naive() == local_now.date_naive() {
+                    lang.pick("heute", "today")
+                } else {
+                    lang.pick("morgen", "tomorrow")
+                },
+                n.format("%H:%M")
+            ),
+            lang.pick("nächster Lauf", "next run").into(),
+        ),
+        (false, None) => (
+            lang.pick("Aus", "Off").into(),
+            lang.pick(
+                "in den Einstellungen einschalten",
+                "switch it on in the settings",
+            )
+            .into(),
+        ),
+    };
+
+    let last_run = db::api_runs::last(&s.db).await?;
+    let mut class = "";
+    let mut error = None;
+    let last = match &last_run {
+        None => lang.pick("Noch kein Lauf", "No run yet").to_string(),
+        Some(r) => {
+            let when = lang.ago(r.started_at, now);
+            let what = match r.status.as_str() {
+                "running" => lang.pick("läuft", "running").to_string(),
+                "empty" => lang.pick("nichts offen", "nothing pending").to_string(),
+                "error" => {
+                    class = "danger";
+                    error = r.error.clone();
+                    lang.pick("fehlgeschlagen", "failed").to_string()
+                }
+                _ => {
+                    class = "ok";
+                    match (lang, r.digests) {
+                        (Lang::De, 1) => "1 Digest".into(),
+                        (Lang::De, n) => format!("{n} Digests"),
+                        (Lang::En, 1) => "1 digest".into(),
+                        (Lang::En, n) => format!("{n} digests"),
+                    }
+                }
+            };
+            match lang {
+                Lang::De => format!("Letzter Lauf {when}: {what}"),
+                Lang::En => format!("Last run {when}: {what}"),
+            }
+        }
+    };
+
+    let month_start = tz
+        .with_ymd_and_hms(local_now.year(), local_now.month(), 1, 0, 0, 0)
+        .earliest()
+        .map_or(now - 30 * 86_400, |t| t.timestamp());
+    let usage = db::api_runs::usage_since(&s.db, month_start).await?;
+    let runs: i64 = usage.iter().map(|u| u.1).sum();
+    let usd: f64 = usage
+        .iter()
+        .map(|(m, _, i, o)| crate::llm::cost(m, *i, *o))
+        .sum();
+    // Models without a known price (OpenAI-compatible API): tokens only.
+    let tokens: i64 = usage
+        .iter()
+        .filter(|(m, ..)| crate::llm::model_info(m).is_none())
+        .map(|(_, _, i, o)| i + o)
+        .sum();
+    let has_priced = usage
+        .iter()
+        .any(|(m, ..)| crate::llm::model_info(m).is_some());
+    let mut parts = Vec::new();
+    if has_priced || tokens == 0 {
+        parts.push(format!(
+            "{} {}",
+            super::settings::money(lang, usd),
+            lang.pick("(geschätzt)", "(estimated)")
+        ));
+    }
+    if tokens > 0 {
+        parts.push(format!("{} Tokens", group_thousands(tokens, lang)));
+    }
+    let runs = match (lang, runs) {
+        (Lang::De, 1) => "1 Lauf".to_string(),
+        (Lang::De, n) => format!("{n} Läufe"),
+        (Lang::En, 1) => "1 run".to_string(),
+        (Lang::En, n) => format!("{n} runs"),
+    };
+    let month = format!(
+        "{}: {} · {runs}",
+        lang.pick("Diesen Monat", "This month"),
+        parts.join(" + ")
+    );
+    Ok(Some(ApiCardVm {
+        class,
+        headline,
+        headline_sub,
+        last,
+        error,
+        month,
+        running,
+    }))
+}
+
+/// 1234567 → "1.234.567" / "1,234,567"
+fn group_thousands(n: i64, lang: Lang) -> String {
+    let sep = lang.pick(".", ",");
+    let digits = n.abs().to_string();
+    let mut out = String::new();
+    for (i, c) in digits.chars().enumerate() {
+        if i > 0 && (digits.len() - i).is_multiple_of(3) {
+            out.push_str(sep);
+        }
+        out.push(c);
+    }
+    if n < 0 { format!("-{out}") } else { out }
+}
+
+pub(super) async fn api_digest_run(State(s): State<AppState>, lang: Lang) -> AppResult<Response> {
+    if !s.api.configured() {
+        return Ok(redirect_err(
+            "/",
+            lang.pick("Keine API eingerichtet.", "No API set up."),
+        ));
+    }
+    if !s.api.spawn_manual() {
+        return Ok(redirect_err(
+            "/",
+            lang.pick(
+                "Es läuft schon ein Digest.",
+                "A digest run is already going on.",
+            ),
+        ));
+    }
+    Ok(redirect_ok(
+        "/",
+        lang.pick(
+            "Digest wird erstellt. Das dauert meist ein bis zwei Minuten; lade die Seite danach neu.",
+            "Creating the digest. This usually takes a minute or two; reload the page afterwards.",
+        ),
+    ))
 }
 
 pub(super) async fn dashboard(
@@ -118,6 +290,7 @@ pub(super) async fn dashboard(
         failing,
         recent,
         last_digest,
+        api: api_card(&s, lang, now).await?,
     })
 }
 

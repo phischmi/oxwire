@@ -1,5 +1,7 @@
 //! Digest archive and its Atom feed.
 
+use std::collections::HashMap;
+
 use super::*;
 
 pub(super) struct DigestVm {
@@ -90,6 +92,83 @@ pub(super) struct DigestPage {
     html: String,
     intro: String,
     sections: Vec<RenderSection>,
+    votes: HashMap<(i64, i64), i64>,
+}
+
+impl DigestPage {
+    /// Thumbs below story `i` of section `s`.
+    fn feedback(&self, s: &usize, i: &usize) -> String {
+        let (s, i) = (*s as i64, *i as i64);
+        FeedbackFrag {
+            t: self.t,
+            digest_id: self.d.id,
+            s,
+            i,
+            vote: self.votes.get(&(s, i)).copied().unwrap_or(0),
+        }
+        .render()
+        .unwrap_or_default()
+    }
+}
+
+#[derive(Template)]
+#[template(path = "_feedback.html")]
+pub(super) struct FeedbackFrag {
+    t: &'static Tr,
+    digest_id: i64,
+    s: i64,
+    i: i64,
+    vote: i64,
+}
+
+#[derive(Deserialize)]
+pub(super) struct FeedbackForm {
+    s: i64,
+    i: i64,
+    vote: String,
+}
+
+/// "More / less like this" on one story; the same vote again removes it.
+pub(super) async fn digest_feedback(
+    State(s): State<AppState>,
+    lang: Lang,
+    headers: HeaderMap,
+    Path(id): Path<i64>,
+    Form(f): Form<FeedbackForm>,
+) -> AppResult<Response> {
+    let vote = match f.vote.as_str() {
+        "up" => 1,
+        "down" => -1,
+        _ => return Err(AppError::BadRequest("vote".into())),
+    };
+    let d = db::digests::get(&s.db, id)
+        .await?
+        .ok_or(AppError::NotFound)?;
+    let doc = d.doc().ok_or(AppError::NotFound)?;
+    let (section, item) = usize::try_from(f.s)
+        .ok()
+        .zip(usize::try_from(f.i).ok())
+        .and_then(|(si, ii)| {
+            let sec = doc.sections.get(si)?;
+            Some((sec, sec.items.get(ii)?))
+        })
+        .ok_or(AppError::NotFound)?;
+    let story = db::feedback::StoryRef {
+        digest_id: id,
+        section: f.s,
+        item: f.i,
+    };
+    let now = db::feedback::toggle(&s.db, story, &section.topic, &item.headline, vote).await?;
+    if is_htmx(&headers) {
+        return render(&FeedbackFrag {
+            t: lang.t(),
+            digest_id: id,
+            s: f.s,
+            i: f.i,
+            vote: now,
+        });
+    }
+    Ok(Redirect::to(&format!("/digests/{id}#story-{}-{}", f.s, f.i)).into_response())
 }
 
 pub(super) async fn digest_page(
@@ -102,6 +181,7 @@ pub(super) async fn digest_page(
         .ok_or(AppError::NotFound)?;
     let now = db::now();
     let doc = d.doc();
+    let votes = db::feedback::votes(&s.db, id).await?;
     let (html, intro, sections) = match &doc {
         Some(doc) => {
             let ids: Vec<i64> = doc
@@ -127,6 +207,7 @@ pub(super) async fn digest_page(
         html,
         intro,
         sections,
+        votes,
         batch_id: d.batch_id.clone().unwrap_or_default(),
         d: DigestVm {
             id: d.id,
