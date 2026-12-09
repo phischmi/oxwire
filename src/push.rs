@@ -379,10 +379,7 @@ impl Pusher {
             let title = crate::digest::digest_title(doc.as_ref(), lang, d.created_at);
             if count > 1 {
                 return Message {
-                    title: match lang {
-                        Lang::De => format!("{count} neue Digests"),
-                        Lang::En => format!("{count} new digests"),
-                    },
+                    title: lang.tf("push.new_digests", &[("n", &count)]),
                     body: title,
                     url: "/digests".into(),
                     tag: "digest".into(),
@@ -393,15 +390,7 @@ impl Pusher {
             let body = match (&intro, stories) {
                 (Some(i), _) => shorten(i, 180),
                 (None, 0) => fallback.clone(),
-                (None, n) => match lang {
-                    Lang::De => {
-                        format!("{n} {} · {topics}", if n == 1 { "Story" } else { "Storys" })
-                    }
-                    Lang::En => format!(
-                        "{n} {} · {topics}",
-                        if n == 1 { "story" } else { "stories" }
-                    ),
-                },
+                (None, n) => format!("{} · {topics}", lang.plural("push.stories", n as i64)),
             };
             Message {
                 title,

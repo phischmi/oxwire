@@ -3,26 +3,26 @@
 <div class="narrow">
   {% if let Some(err) = error %}
   <div class="card danger">
-    <h1>{{ t.consent_failed }}</h1>
+    <h1>{{ t.get("consent_failed") }}</h1>
     <p>{{ err }}</p>
-    <p class="muted small">{{ t.consent_retry }}</p>
+    <p class="muted small">{{ t.get("consent_retry") }}</p>
   </div>
   {% else %}
   <div class="card">
-    <h1>{{ t.consent_title }}</h1>
-    <p><strong>{{ client_name }}</strong> {{ t.consent_wants }}</p>
-    <p class="muted small">{{ t.consent_scope }}</p>
+    <h1>{{ t.get("consent_title") }}</h1>
+    <p><strong>{{ client_name }}</strong> {{ t.get("consent_wants") }}</p>
+    <p class="muted small">{{ t.get("consent_scope") }}</p>
     <table class="small">
       <tr><th>Client</th><td class="break mono">{{ client_id }}</td></tr>
-      <tr><th>{{ t.consent_redirect }}</th><td class="mono">{{ redirect_host }}</td></tr>
+      <tr><th>{{ t.get("consent_redirect") }}</th><td class="mono">{{ redirect_host }}</td></tr>
     </table>
     <form method="post" action="/oauth/authorize" class="form-actions mt">
       <input type="hidden" name="nonce" value="{{ nonce }}">
-      <button class="primary" type="submit" name="decision" value="allow">{{ t.allow }}</button>
-      <button type="submit" name="decision" value="deny">{{ t.deny }}</button>
+      <button class="primary" type="submit" name="decision" value="allow">{{ t.get("allow") }}</button>
+      <button type="submit" name="decision" value="deny">{{ t.get("deny") }}</button>
     </form>
   </div>
-  <p class="muted small">{{ t.consent_revoke_hint }} <a href="/settings">{{ t.nav_settings }}</a>.</p>
+  <p class="muted small">{{ t.get("consent_revoke_hint") }} <a href="/settings">{{ t.get("nav_settings") }}</a>.</p>
   {% endif %}
 </div>
 {% endblock %}

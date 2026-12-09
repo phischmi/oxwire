@@ -17,3 +17,5 @@ pub mod push;
 pub mod text;
 pub mod util;
 pub mod web;
+
+rust_i18n::i18n!("locales", fallback = "en");

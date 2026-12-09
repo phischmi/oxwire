@@ -11,7 +11,7 @@ pub(super) struct TopicVm {
 #[derive(Template)]
 #[template(path = "topics.html")]
 pub(super) struct TopicsPage {
-    t: &'static Tr,
+    t: Tr,
     lang: Lang,
     title: String,
     nav: &'static str,
@@ -34,9 +34,9 @@ pub(super) async fn topics_page(
     .await?;
     let next_order = topics.iter().map(|t| t.sort_order).max().unwrap_or(0) + 10;
     render(&TopicsPage {
-        t: lang.t(),
+        t: lang.tr(),
         lang,
-        title: lang.t().nav_topics.into(),
+        title: lang.t("nav_topics").into(),
         nav: "topics",
         flash,
         topics: topics
@@ -48,20 +48,8 @@ pub(super) async fn topics_page(
                     .map(|c| c.1)
                     .unwrap_or(0);
                 TopicVm {
-                    feeds_hint: match lang {
-                        Lang::De => format!("Standardthema von {n} Feed(s)"),
-                        Lang::En => format!("Default topic of {n} feed(s)"),
-                    },
-                    delete_confirm: match lang {
-                        Lang::De => format!(
-                            "Thema „{}“ löschen? Feeds verlieren damit ihr Standardthema.",
-                            t.name
-                        ),
-                        Lang::En => format!(
-                            "Delete topic “{}”? Feeds lose it as their default topic.",
-                            t.name
-                        ),
-                    },
+                    feeds_hint: lang.plural("topics.default_of_feeds", n as i64),
+                    delete_confirm: lang.tf("topics.delete_confirm", &[("name", &t.name)]),
                     t,
                 }
             })
@@ -82,35 +70,19 @@ pub(super) struct TopicForm {
 
 pub(super) fn check_topic_name(name: &str, fallback: &str, lang: Lang) -> Result<(), String> {
     if name.trim().is_empty() {
-        return Err(lang
-            .pick(
-                "Der Name darf nicht leer sein.",
-                "The name must not be empty.",
-            )
-            .into());
+        return Err(lang.t("topics.name_empty").into());
     }
     if name.trim().chars().count() > 60 {
-        return Err(lang
-            .pick(
-                "Der Name ist zu lang (max. 60 Zeichen).",
-                "The name is too long (max. 60 characters).",
-            )
-            .into());
+        return Err(lang.t("topics.name_too_long").into());
     }
     if db::topics::is_reserved(name, fallback) {
-        return Err(match lang {
-            Lang::De => format!("„{fallback}“ ist das Auffangthema und immer vorhanden."),
-            Lang::En => format!("“{fallback}” is the catch-all topic and always exists."),
-        });
+        return Err(lang.tf("topics.reserved", &[("name", &fallback)]));
     }
     Ok(())
 }
 
 pub(super) fn topic_exists(lang: Lang) -> &'static str {
-    lang.pick(
-        "Ein Thema mit diesem Namen existiert bereits.",
-        "A topic with this name already exists.",
-    )
+    lang.t("topics.name_exists")
 }
 
 pub(super) async fn topic_add(
@@ -127,10 +99,7 @@ pub(super) async fn topic_add(
     }
     let order = opt_id(&f.sort_order).unwrap_or(0);
     db::topics::create(&s.db, &f.name, &f.description, order).await?;
-    Ok(redirect_ok(
-        "/topics",
-        lang.pick("Thema angelegt.", "Topic created."),
-    ))
+    Ok(redirect_ok("/topics", lang.t("topics.topic_created")))
 }
 
 pub(super) async fn topic_update(
@@ -159,10 +128,7 @@ pub(super) async fn topic_update(
         opt_id(&f.sort_order).unwrap_or(0),
     )
     .await?;
-    Ok(redirect_ok(
-        "/topics",
-        lang.pick("Thema gespeichert.", "Topic saved."),
-    ))
+    Ok(redirect_ok("/topics", lang.t("topics.topic_saved")))
 }
 
 pub(super) async fn topic_delete(
@@ -175,10 +141,7 @@ pub(super) async fn topic_delete(
     if is_htmx(&headers) {
         return Ok(Html("").into_response());
     }
-    Ok(redirect_ok(
-        "/topics",
-        lang.pick("Thema gelöscht.", "Topic deleted."),
-    ))
+    Ok(redirect_ok("/topics", lang.t("topics.topic_deleted")))
 }
 
 #[derive(Debug, Deserialize)]
@@ -203,6 +166,6 @@ pub(super) async fn fallback_rename(
     db::topics::set_fallback_name(&s.db, name).await?;
     Ok(redirect_ok(
         "/topics#fallback",
-        lang.pick("Auffangthema umbenannt.", "Catch-all topic renamed."),
+        lang.t("topics.catch_all_topic_renamed"),
     ))
 }

@@ -81,34 +81,37 @@
 // Keyboard shortcuts. Press "?" for the overview. Elements opt in with
 // data-kb="…" attributes in the templates; nothing here knows the URLs.
 (function () {
-  var de = (document.documentElement.lang || "de").indexOf("de") === 0;
+  // Texts come from locales/*.yml via <script id="i18n-kb"> in base.html.
+  var L = {};
+  try { L = JSON.parse(document.getElementById("i18n-kb").textContent); } catch (e) {}
+  function tr(k) { return L[k] || k; }
   var HELP = [
-    [de ? "Überall" : "Everywhere", [
-      ["g h", de ? "Übersicht" : "Dashboard"],
-      ["g a", de ? "Artikel" : "Articles"],
-      ["g s", de ? "Gemerkt" : "Starred"],
+    [tr("everywhere"), [
+      ["g h", tr("dashboard")],
+      ["g a", tr("articles")],
+      ["g s", tr("starred")],
       ["g f", "Feeds"],
       ["g d", "Digests"],
-      ["/", de ? "Suchen" : "Search"],
-      ["?", de ? "Diese Hilfe" : "This help"]
+      ["/", tr("search")],
+      ["?", tr("this_help")]
     ]],
-    [de ? "Artikelliste" : "Article list", [
-      ["j / k", de ? "Nächster / vorheriger Artikel" : "Next / previous article"],
-      ["o, Enter", de ? "Artikel öffnen" : "Open article"],
-      ["v", de ? "Original in neuem Tab" : "Original in new tab"],
-      ["m", de ? "Gelesen / ungelesen" : "Read / unread"],
-      ["s", de ? "Merken" : "Star"],
-      ["n", de ? "Ältere laden" : "Load older"],
-      ["Shift+A", de ? "Alle als gelesen markieren" : "Mark all as read"]
+    [tr("article_list"), [
+      ["j / k", tr("next_prev_article")],
+      ["o, Enter", tr("open_article")],
+      ["v", tr("original_new_tab")],
+      ["m", tr("toggle_read")],
+      ["s", tr("star")],
+      ["n", tr("load_older")],
+      ["Shift+A", tr("mark_all_read")]
     ]],
-    [de ? "Lesen" : "Reading", [
-      ["j / k", de ? "Älterer / neuerer Artikel" : "Older / newer article"],
-      ["n", de ? "Nächster ungelesener" : "Next unread"],
-      ["u, Esc", de ? "Zurück zur Liste" : "Back to list"],
-      ["v", de ? "Original in neuem Tab" : "Original in new tab"],
-      ["f", de ? "Vollständigen Artikel laden" : "Load full article"],
-      ["m", de ? "Als ungelesen markieren" : "Mark unread"],
-      ["s", de ? "Merken" : "Star"]
+    [tr("reading"), [
+      ["j / k", tr("older_newer_article")],
+      ["n", tr("next_unread")],
+      ["u, Esc", tr("back_to_list")],
+      ["v", tr("original_new_tab")],
+      ["f", tr("load_full_article")],
+      ["m", tr("mark_unread")],
+      ["s", tr("star")]
     ]]
   ];
   var GOTO = { h: "/", a: "/articles", s: "/articles?view=starred", f: "/feeds", d: "/digests" };
@@ -146,11 +149,11 @@
     box.id = "kb-help";
     box.className = "kb-help";
     box.setAttribute("role", "dialog");
-    box.setAttribute("aria-label", de ? "Tastenkürzel" : "Keyboard shortcuts");
+    box.setAttribute("aria-label", tr("title"));
     var inner = document.createElement("div");
     inner.className = "card";
     var h = document.createElement("h2");
-    h.textContent = de ? "Tastenkürzel" : "Keyboard shortcuts";
+    h.textContent = tr("title");
     inner.appendChild(h);
     HELP.forEach(function (group) {
       var h3 = document.createElement("h3");

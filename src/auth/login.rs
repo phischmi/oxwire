@@ -175,24 +175,14 @@ pub async fn reset(db: &db::Db) -> Result<()> {
 
 fn check_new_password(pw: &str, pw2: &str, lang: Lang) -> Result<(), String> {
     if pw != pw2 {
-        return Err(lang
-            .pick(
-                "Die beiden Passwörter stimmen nicht überein.",
-                "The two passwords do not match.",
-            )
-            .into());
+        return Err(lang.t("login.passwords_differ").into());
     }
     let n = pw.chars().count();
     if n < MIN_LEN {
-        return Err(match lang {
-            Lang::De => format!("Das Passwort braucht mindestens {MIN_LEN} Zeichen."),
-            Lang::En => format!("The password needs at least {MIN_LEN} characters."),
-        });
+        return Err(lang.tf("login.password_too_short", &[("min", &MIN_LEN)]));
     }
     if n > MAX_LEN {
-        return Err(lang
-            .pick("Das Passwort ist zu lang.", "The password is too long.")
-            .into());
+        return Err(lang.t("login.password_too_long").into());
     }
     Ok(())
 }
@@ -297,7 +287,7 @@ pub async fn require_login(State(s): State<AppState>, req: Request, next: Next) 
 #[derive(Template)]
 #[template(path = "login.html")]
 struct LoginPage {
-    t: &'static Tr,
+    t: Tr,
     lang: Lang,
     title: String,
     nav: &'static str,
@@ -314,11 +304,16 @@ fn render(
     next: String,
     status: StatusCode,
 ) -> AppResult<Response> {
-    let t = lang.t();
+    let t = lang.tr();
     let page = LoginPage {
         t,
         lang,
-        title: if setup { t.setup_title } else { t.login_title }.into(),
+        title: if setup {
+            t.get("setup_title")
+        } else {
+            t.get("login_title")
+        }
+        .into(),
         nav: "",
         setup,
         error,
@@ -338,10 +333,7 @@ async fn signed_in(s: &AppState, h: &HeaderMap) -> AppResult<bool> {
 
 fn locked_msg(lang: Lang, secs: u64) -> String {
     let min = secs.div_ceil(60);
-    match lang {
-        Lang::De => format!("Zu viele Fehlversuche. Bitte in {min} Minuten erneut versuchen."),
-        Lang::En => format!("Too many failed attempts. Please try again in {min} minutes."),
-    }
+    lang.plural("login.locked", min as i64)
 }
 
 #[derive(Debug, Deserialize)]
@@ -395,7 +387,7 @@ pub async fn login_post(
         s.login.record_failure();
         tracing::warn!("failed login to the web UI");
         tokio::time::sleep(FAIL_DELAY).await;
-        let msg = lang.pick("Falsches Passwort.", "Wrong password.").into();
+        let msg = lang.t("login.wrong_password").into();
         return render(lang, false, Some(msg), next, StatusCode::UNAUTHORIZED);
     }
     s.login.reset_failures();
@@ -463,12 +455,7 @@ pub async fn setup_post(
     if !s.login.check_setup_code(&f.code) {
         s.login.record_failure();
         tokio::time::sleep(FAIL_DELAY).await;
-        let msg = lang
-            .pick(
-                "Der Einrichtungscode stimmt nicht. Du findest ihn im Log des Containers.",
-                "The setup code is wrong. You find it in the container log.",
-            )
-            .into();
+        let msg = lang.t("login.setup_code_wrong").into();
         return render(lang, true, Some(msg), next, StatusCode::UNAUTHORIZED);
     }
     if let Err(msg) = check_new_password(&f.password, &f.password2, lang) {
@@ -526,26 +513,14 @@ pub async fn change_password(
     if !verify_password(&s.db, &f.current).await? {
         s.login.record_failure();
         tokio::time::sleep(FAIL_DELAY).await;
-        return Ok(redirect_err(
-            BACK,
-            lang.pick(
-                "Das aktuelle Passwort stimmt nicht.",
-                "The current password is wrong.",
-            ),
-        ));
+        return Ok(redirect_err(BACK, lang.t("login.current_password_wrong")));
     }
     if let Err(msg) = check_new_password(&f.password, &f.password2, lang) {
         return Ok(redirect_err(BACK, &msg));
     }
     set_password(&s.db, &f.password).await?;
     db::ui_sessions::delete_others(&s.db, session_cookie(&headers).as_deref()).await?;
-    Ok(redirect_ok(
-        BACK,
-        lang.pick(
-            "Passwort geändert. Andere Geräte wurden abgemeldet.",
-            "Password changed. Other devices were signed out.",
-        ),
-    ))
+    Ok(redirect_ok(BACK, lang.t("login.password_changed")))
 }
 
 /// Sign out every browser except this one.
@@ -555,10 +530,7 @@ pub async fn revoke_sessions(
     headers: HeaderMap,
 ) -> AppResult<Response> {
     let n = db::ui_sessions::delete_others(&s.db, session_cookie(&headers).as_deref()).await?;
-    let msg = match lang {
-        Lang::De => format!("{n} andere Sitzung(en) abgemeldet."),
-        Lang::En => format!("Signed out {n} other session(s)."),
-    };
+    let msg = lang.plural("login.signed_out_others", n as i64);
     Ok(crate::web::pages::redirect_ok("/settings#login", &msg))
 }
 

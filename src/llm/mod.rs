@@ -162,11 +162,7 @@ impl ApiSettings {
             },
             provider: Provider::parse(&get(KEY_PROVIDER).await?).unwrap_or_default(),
             openai_model: get(KEY_OPENAI_MODEL).await?,
-            lang: match get(KEY_LANG).await?.as_str() {
-                "de" => Some(Lang::De),
-                "en" => Some(Lang::En),
-                _ => None,
-            },
+            lang: Lang::parse(&get(KEY_LANG).await?),
         })
     }
 
@@ -318,10 +314,7 @@ fn digest_schema() -> Value {
 }
 
 fn system_prompt(lang: Lang) -> String {
-    let language = match lang {
-        Lang::De => "German",
-        Lang::En => "English",
-    };
+    let language = lang.t("language.english_name");
     format!(
         "You write a news digest for one user from the new articles of their RSS/Atom feeds. \
 oxwire lays it out with the articles' pictures and sources and publishes it in its web UI and \

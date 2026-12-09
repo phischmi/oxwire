@@ -24,7 +24,7 @@ pub(super) struct ArticleQuery {
 #[derive(Template)]
 #[template(path = "articles.html")]
 pub(super) struct ArticlesPage {
-    t: &'static Tr,
+    t: Tr,
     lang: Lang,
     title: String,
     nav: &'static str,
@@ -176,20 +176,20 @@ pub(super) async fn articles_page(
     let heading = feed
         .and_then(|id| feeds.iter().find(|f| f.0 == id).map(|f| f.1.clone()))
         .or_else(|| topic.and_then(|id| topics.iter().find(|t| t.0 == id).map(|t| t.1.clone())))
-        .unwrap_or_else(|| lang.pick("Artikel", "Articles").into());
+        .unwrap_or_else(|| lang.t("articles.articles").into());
     let unread = db::articles::count_unread(&s.db).await?;
     let pending = s.digest.count_pending().await?;
     render(&ArticlesPage {
-        t: lang.t(),
+        t: lang.tr(),
         lang,
         title: heading.clone(),
         nav: "articles",
         flash: aq.flash,
         heading,
-        counts_line: match lang {
-            Lang::De => format!("{unread} ungelesen · {pending} offen für den Digest"),
-            Lang::En => format!("{unread} unread · {pending} pending for the digest"),
-        },
+        counts_line: lang.tf(
+            "articles.counts",
+            &[("unread", &unread), ("pending", &pending)],
+        ),
         filters_active: feed.is_some() || topic.is_some() || !status.is_empty() || !q.is_empty(),
         view,
         status,
@@ -207,7 +207,7 @@ pub(super) async fn articles_page(
 #[derive(Template)]
 #[template(path = "article.html")]
 pub(super) struct ArticlePage {
-    t: &'static Tr,
+    t: Tr,
     lang: Lang,
     title: String,
     nav: &'static str,
@@ -257,7 +257,7 @@ pub(super) async fn article_page(
     // Feeds often repeat the preview image in the text (in another size).
     let show_hero = a.image.is_some() && content.as_deref().is_none_or(|h| !h.contains("<img"));
     render(&ArticlePage {
-        t: lang.t(),
+        t: lang.tr(),
         lang,
         title: a.title.clone(),
         nav: "articles",
@@ -287,26 +287,13 @@ pub(super) async fn article_fulltext(
         .ok_or(AppError::NotFound)?;
     let back = format!("/articles/{id}");
     Ok(match s.poller.fulltext.process(id, true).await? {
-        crate::fulltext::Outcome::Replaced => redirect_ok(
-            &back,
-            lang.pick("Vollständiger Artikel geladen.", "Full article loaded."),
-        ),
-        crate::fulltext::Outcome::Kept => redirect_err(
-            &back,
-            lang.pick(
-                "Die Webseite liefert keinen passenden längeren Text als der Feed, z. B. wegen einer Bezahlschranke, eines Cookie-Banners oder weil sie nur per JavaScript lädt.",
-                "The web page has no matching text beyond the feed, e.g. because of a paywall, a cookie banner or because it only loads via JavaScript.",
-            ),
-        ),
+        crate::fulltext::Outcome::Replaced => {
+            redirect_ok(&back, lang.t("articles.full_article_loaded"))
+        }
+        crate::fulltext::Outcome::Kept => redirect_err(&back, lang.t("articles.fulltext_kept")),
         crate::fulltext::Outcome::Failed(e) => redirect_err(
             &back,
-            &format!(
-                "{}: {e}",
-                lang.pick(
-                    "Artikel konnte nicht geladen werden",
-                    "Could not load the article"
-                )
-            ),
+            &format!("{}: {e}", lang.t("articles.could_not_load_article")),
         ),
     })
 }
@@ -337,7 +324,7 @@ pub(super) async fn article_flag(
             .await?
             .ok_or(AppError::NotFound)?;
         return render(&ArticleItem {
-            t: lang.t(),
+            t: lang.tr(),
             a: ArticleVm::from_row(row, db::now(), lang),
         });
     }
@@ -389,9 +376,6 @@ pub(super) async fn articles_mark_all_read(
         .join("&");
     Ok(redirect_ok(
         &back,
-        &match lang {
-            Lang::De => format!("{n} Artikel als gelesen markiert."),
-            Lang::En => format!("{n} articles marked as read."),
-        },
+        &lang.plural("articles.marked_read", n as i64),
     ))
 }

@@ -1,24 +1,24 @@
 {% extends "base.html" %}
 {% block content %}
-<div class="page-head"><h1>{{ t.digest_archive }}</h1>{% if atom_enabled %}<a class="btn sm" href="/settings">{{ t.atom_feed }}</a>{% endif %}</div>
+<div class="page-head"><h1>{{ t.get("digest_archive") }}</h1>{% if atom_enabled %}<a class="btn sm" href="/settings">{{ t.get("atom_feed") }}</a>{% endif %}</div>
 {% include "_flash.html" %}
 
 {% if digests.is_empty() %}
-<div class="card"><p class="muted">{{ t.no_digests }}</p></div>
+<div class="card"><p class="muted">{{ t.get("no_digests") }}</p></div>
 {% else %}
   {% for d in digests %}
   <a class="card card-link digest-row" href="/digests/{{ d.id }}">
     {% if let Some(img) = d.image %}<div class="thumb"><img src="{{ img }}" alt="" loading="lazy" referrerpolicy="no-referrer"></div>{% endif %}
     <div class="digest-row-body">
       <strong>{{ d.title }}</strong>
-      <div class="small muted">{{ d.when_abs }} · {{ d.when }} · {{ d.article_count }} {{ t.articles_lc }} · <span class="mono">{{ d.source }}</span></div>
+      <div class="small muted">{{ d.when_abs }} · {{ d.when }} · {{ d.article_count }} {{ t.get("articles_lc") }} · <span class="mono">{{ d.source }}</span></div>
       <div class="muted digest-row-preview">{{ d.preview }}</div>
     </div>
   </a>
   {% endfor %}
   <div class="form-actions">
-    {% if page > 1 %}<a class="btn" href="/digests?page={{ page - 1 }}">← {{ t.newer }}</a>{% endif %}
-    {% if has_next %}<a class="btn" href="/digests?page={{ page + 1 }}">{{ t.older }} →</a>{% endif %}
+    {% if page > 1 %}<a class="btn" href="/digests?page={{ page - 1 }}">← {{ t.get("newer") }}</a>{% endif %}
+    {% if has_next %}<a class="btn" href="/digests?page={{ page + 1 }}">{{ t.get("older") }} →</a>{% endif %}
   </div>
 {% endif %}
 {% endblock %}
