@@ -598,10 +598,7 @@ impl Prepared {
 pub fn digest_title(doc: Option<&DigestDoc>, lang: crate::web::i18n::Lang, ts: i64) -> String {
     match doc.map(|d| d.title.as_str()).filter(|t| !t.is_empty()) {
         Some(t) => t.to_string(),
-        None => match lang {
-            crate::web::i18n::Lang::De => format!("Digest vom {}", lang.datetime(ts)),
-            crate::web::i18n::Lang::En => format!("Digest of {}", lang.datetime(ts)),
-        },
+        None => lang.tf("digest.default_title", &[("date", &lang.datetime(ts))]),
     }
 }
 

@@ -13,6 +13,7 @@
   <link rel="apple-touch-icon" href="/static/apple-touch-icon.png">
   <link rel="manifest" href="/static/manifest.webmanifest">
   <link rel="stylesheet" href="/static/app.css?v={{ crate::web::ASSET_VERSION }}">
+  <script type="application/json" id="i18n-kb">{{ t.kb_json()|safe }}</script>
   <script src="/static/app.js?v={{ crate::web::ASSET_VERSION }}"></script>
   <script src="/static/htmx.min.js?v={{ crate::web::ASSET_VERSION }}" defer></script>
 </head>
@@ -22,27 +23,27 @@
       <a class="brand" href="/"><img class="brand-logo" src="/static/logo.svg" width="24" height="24" alt="">oxwire</a>
       {% if !nav.is_empty() %}
       <nav class="main">
-        <a href="/" {% if nav == "dashboard" %}class="active"{% endif %}>{{ t.nav_dashboard }}</a>
-        <a href="/articles" {% if nav == "articles" %}class="active"{% endif %}>{{ t.nav_articles }}</a>
-        <a href="/feeds" {% if nav == "feeds" %}class="active"{% endif %}>{{ t.nav_feeds }}</a>
-        <a href="/topics" {% if nav == "topics" %}class="active"{% endif %}>{{ t.nav_topics }}</a>
-        <a href="/digests" {% if nav == "digests" %}class="active"{% endif %}>{{ t.nav_digests }}</a>
-        <a href="/settings" {% if nav == "settings" %}class="active"{% endif %}>{{ t.nav_settings }}</a>
+        <a href="/" {% if nav == "dashboard" %}class="active"{% endif %}>{{ t.get("nav_dashboard") }}</a>
+        <a href="/articles" {% if nav == "articles" %}class="active"{% endif %}>{{ t.get("nav_articles") }}</a>
+        <a href="/feeds" {% if nav == "feeds" %}class="active"{% endif %}>{{ t.get("nav_feeds") }}</a>
+        <a href="/topics" {% if nav == "topics" %}class="active"{% endif %}>{{ t.get("nav_topics") }}</a>
+        <a href="/digests" {% if nav == "digests" %}class="active"{% endif %}>{{ t.get("nav_digests") }}</a>
+        <a href="/settings" {% if nav == "settings" %}class="active"{% endif %}>{{ t.get("nav_settings") }}</a>
       </nav>
       {% else %}
       <div class="spacer"></div>
       {% endif %}
       <a class="lang-toggle" href="/lang/{{ lang.other().code() }}" hreflang="{{ lang.other().code() }}"
-         title="{{ t.switch_lang }}" aria-label="{{ t.switch_lang }}">{{ lang.other().label() }}</a>
-      <button id="theme-toggle" class="theme-toggle" type="button" title="{{ t.toggle_theme }}" aria-label="{{ t.toggle_theme }}"
-              data-label-system="{{ t.theme_system }}" data-label-light="{{ t.theme_light }}" data-label-dark="{{ t.theme_dark }}"><svg class="icon-auto" viewBox="0 0 16 16" aria-hidden="true"><circle cx="8" cy="8" r="6.25" fill="none" stroke="currentColor" stroke-width="1.5"/><path d="M8 1.75a6.25 6.25 0 0 0 0 12.5z" fill="currentColor"/></svg></button>
+         title="{{ t.get("switch_lang") }}" aria-label="{{ t.get("switch_lang") }}">{{ lang.other().label() }}</a>
+      <button id="theme-toggle" class="theme-toggle" type="button" title="{{ t.get("toggle_theme") }}" aria-label="{{ t.get("toggle_theme") }}"
+              data-label-system="{{ t.get("theme_system") }}" data-label-light="{{ t.get("theme_light") }}" data-label-dark="{{ t.get("theme_dark") }}"><svg class="icon-auto" viewBox="0 0 16 16" aria-hidden="true"><circle cx="8" cy="8" r="6.25" fill="none" stroke="currentColor" stroke-width="1.5"/><path d="M8 1.75a6.25 6.25 0 0 0 0 12.5z" fill="currentColor"/></svg></button>
     </div>
   </header>
   <main>
     {% block content %}{% endblock %}
   </main>
   <footer class="site-footer">
-    oxwire {{ crate::web::ASSET_VERSION }} · <a href="{{ crate::web::SOURCE_URL }}" rel="noopener">{{ t.source_code }}</a> · AGPL-3.0
+    oxwire {{ crate::web::ASSET_VERSION }} · <a href="{{ crate::web::SOURCE_URL }}" rel="noopener">{{ t.get("source_code") }}</a> · AGPL-3.0
   </footer>
 </body>
 </html>

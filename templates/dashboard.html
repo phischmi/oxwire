@@ -1,48 +1,48 @@
 {% extends "base.html" %}
 {% block content %}
 <div class="page-head">
-  <h1>{{ t.nav_dashboard }}</h1>
+  <h1>{{ t.get("nav_dashboard") }}</h1>
   <form method="post" action="/poll-all" hx-post="/poll-all" hx-swap="outerHTML">
-    <button type="submit">↻ {{ t.poll_all }}</button>
+    <button type="submit">↻ {{ t.get("poll_all") }}</button>
   </form>
 </div>
 {% include "_flash.html" %}
 
 <div class="grid">
   <div class="card {{ ack_class }}">
-    <div class="stat-label">{{ t.last_ack }}</div>
+    <div class="stat-label">{{ t.get("last_ack") }}</div>
     <div class="stat-value">{{ ack_headline }}</div>
     <div class="stat-sub">{{ ack_abs }}</div>
-    <div class="stat-sub">{{ t.last_ai_fetch }}: {{ last_pending_call }}</div>
+    <div class="stat-sub">{{ t.get("last_ai_fetch") }}: {{ last_pending_call }}</div>
     {% if ack_class == "warn" || ack_class == "danger" %}
     <div class="stat-sub mt-s"><strong>{{ stale_warning }}</strong></div>
     {% endif %}
   </div>
   <div class="card">
-    <div class="stat-label">{{ t.pending_for_digest }}</div>
+    <div class="stat-label">{{ t.get("pending_for_digest") }}</div>
     <div class="stat-value">{{ open }}</div>
     <div class="stat-sub">{{ oldest_open }}</div>
   </div>
   <a class="card card-link" href="/articles">
-    <div class="stat-label">{{ t.unread }}</div>
+    <div class="stat-label">{{ t.get("unread") }}</div>
     <div class="stat-value">{{ unread }}</div>
-    <div class="stat-sub">{{ t.read_now }} →</div>
+    <div class="stat-sub">{{ t.get("read_now") }} →</div>
   </a>
   {% if let Some(a) = api %}
   <div class="card {{ a.class }}">
-    <div class="stat-label">{{ t.api_digest }}</div>
+    <div class="stat-label">{{ t.get("api_digest") }}</div>
     <div class="stat-value">{{ a.headline }}</div>
     {% if !a.headline_sub.is_empty() %}<div class="stat-sub">{{ a.headline_sub }}</div>{% endif %}
     <div class="stat-sub">{{ a.last }}</div>
     {% if let Some(e) = a.error %}<div class="stat-sub small break"><strong>{{ e }}</strong></div>{% endif %}
     <div class="stat-sub">{{ a.month }}</div>
     <form method="post" action="/api-digest/run" class="mt-s">
-      <button class="sm" type="submit" {% if a.running %}disabled{% endif %}>{{ t.api_run_now }}</button>
+      <button class="sm" type="submit" {% if a.running %}disabled{% endif %}>{{ t.get("api_run_now") }}</button>
     </form>
   </div>
   {% endif %}
   <div class="card {% if !failing.is_empty() %}warn{% endif %}">
-    <div class="stat-label">{{ t.nav_feeds }}</div>
+    <div class="stat-label">{{ t.get("nav_feeds") }}</div>
     <div class="stat-value">{{ feed_count }}</div>
     <div class="stat-sub">{{ feeds_sub }}</div>
   </div>
@@ -50,10 +50,10 @@
 
 {% if !failing.is_empty() %}
 <div class="card">
-  <h2>{{ t.failing_feeds }}</h2>
+  <h2>{{ t.get("failing_feeds") }}</h2>
   <div class="table-wrap">
     <table>
-      <thead><tr><th>{{ t.feed }}</th><th>{{ t.error }}</th><th class="hide-sm">{{ t.last_ok }}</th><th></th></tr></thead>
+      <thead><tr><th>{{ t.get("feed") }}</th><th>{{ t.get("error") }}</th><th class="hide-sm">{{ t.get("last_ok") }}</th><th></th></tr></thead>
       <tbody>
       {% for f in failing %}
         <tr>
@@ -63,7 +63,7 @@
           <td class="hide-sm small nowrap">{{ f.last_success }}</td>
           <td class="actions">
             <form method="post" action="/feeds/{{ f.id }}/refresh" class="inline">
-              <button class="sm" type="submit">{{ t.retry }}</button>
+              <button class="sm" type="submit">{{ t.get("retry") }}</button>
             </form>
           </td>
         </tr>
@@ -77,11 +77,11 @@
 <div class="grid wide">
   <div class="card">
     <div class="page-head mb-s">
-      <h2 class="m0">{{ t.latest_unread }}</h2>
-      <a class="small" href="/articles">{{ t.all }} →</a>
+      <h2 class="m0">{{ t.get("latest_unread") }}</h2>
+      <a class="small" href="/articles">{{ t.get("all") }} →</a>
     </div>
     {% if recent.is_empty() %}
-      <p class="muted">{{ t.no_unread }}</p>
+      <p class="muted">{{ t.get("no_unread") }}</p>
     {% else %}
     <ul class="list compact">
       {% for a in recent %}
@@ -95,15 +95,15 @@
   </div>
   <div class="card">
     <div class="page-head mb-s">
-      <h2 class="m0">{{ t.last_digest }}</h2>
-      <a class="small" href="/digests">{{ t.nav_digests }} →</a>
+      <h2 class="m0">{{ t.get("last_digest") }}</h2>
+      <a class="small" href="/digests">{{ t.get("nav_digests") }} →</a>
     </div>
     {% if let Some((id, when, preview)) = last_digest %}
       <p class="muted small">{{ when }}</p>
       <p>{{ preview }}</p>
-      <a class="btn sm" href="/digests/{{ id }}">{{ t.read_digest }}</a>
+      <a class="btn sm" href="/digests/{{ id }}">{{ t.get("read_digest") }}</a>
     {% else %}
-      <p class="muted">{{ t.no_digest_yet }}</p>
+      <p class="muted">{{ t.get("no_digest_yet") }}</p>
     {% endif %}
   </div>
 </div>

@@ -29,6 +29,7 @@ WORKDIR /src
 COPY Cargo.toml Cargo.lock ./
 COPY migrations ./migrations
 COPY templates ./templates
+COPY locales ./locales
 COPY static ./static
 COPY src ./src
 

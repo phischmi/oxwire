@@ -137,15 +137,9 @@ fn opt_id(s: &Option<String>) -> Option<i64> {
 }
 
 fn valid_feed_url(raw: &str, lang: Lang) -> Result<String, String> {
-    let u = url::Url::parse(raw.trim())
-        .map_err(|_| lang.pick("Ungültige URL.", "Invalid URL.").to_string())?;
+    let u = url::Url::parse(raw.trim()).map_err(|_| lang.t("common.invalid_url").to_string())?;
     if !matches!(u.scheme(), "http" | "https") {
-        return Err(lang
-            .pick(
-                "Nur http- und https-Feeds werden unterstützt.",
-                "Only http and https feeds are supported.",
-            )
-            .into());
+        return Err(lang.t("common.only_http").into());
     }
     Ok(u.to_string())
 }
@@ -176,10 +170,7 @@ impl FeedVm {
         let name = f.display_name().to_string();
         Self {
             id: f.id,
-            delete_confirm: match lang {
-                Lang::De => format!("Feed „{name}“ und alle seine Artikel löschen?"),
-                Lang::En => format!("Delete feed “{name}” and all its articles?"),
-            },
+            delete_confirm: lang.tf("feeds.delete_confirm", &[("name", &name)]),
             name,
             url: f.url.clone(),
             site_url: f.site_url.clone(),
@@ -224,13 +215,13 @@ pub struct ArticleVm {
 
 fn ack_reason(r: Option<&str>, filtered: bool, lang: Lang) -> String {
     if filtered {
-        return lang.pick("gefiltert", "filtered").into();
+        return lang.t("common.filtered").into();
     }
     match r {
         Some("batch") => "Digest",
-        Some("auto_expired") => lang.pick("Auto-Quittierung", "auto-ack"),
-        Some("initial_import") => lang.pick("Erstimport", "initial import"),
-        Some("manual") => lang.pick("manuell quittiert", "acknowledged manually"),
+        Some("auto_expired") => lang.t("common.auto_ack"),
+        Some("initial_import") => lang.t("common.initial_import"),
+        Some("manual") => lang.t("common.acknowledged_manually"),
         _ => "",
     }
     .to_string()
@@ -260,6 +251,6 @@ impl ArticleVm {
 #[derive(Template)]
 #[template(path = "article_item.html")]
 struct ArticleItem {
-    t: &'static Tr,
+    t: Tr,
     a: ArticleVm,
 }

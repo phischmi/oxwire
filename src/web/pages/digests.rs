@@ -18,7 +18,7 @@ pub(super) struct DigestVm {
 #[derive(Template)]
 #[template(path = "digests.html")]
 pub(super) struct DigestsPage {
-    t: &'static Tr,
+    t: Tr,
     lang: Lang,
     title: String,
     nav: &'static str,
@@ -67,9 +67,9 @@ pub(super) async fn digests_page(
         })
         .collect();
     render(&DigestsPage {
-        t: lang.t(),
+        t: lang.tr(),
         lang,
-        title: lang.t().digest_archive.into(),
+        title: lang.t("digest_archive").into(),
         nav: "digests",
         flash: pq.flash,
         digests,
@@ -82,7 +82,7 @@ pub(super) async fn digests_page(
 #[derive(Template)]
 #[template(path = "digest.html")]
 pub(super) struct DigestPage {
-    t: &'static Tr,
+    t: Tr,
     lang: Lang,
     title: String,
     nav: &'static str,
@@ -114,7 +114,7 @@ impl DigestPage {
 #[derive(Template)]
 #[template(path = "_feedback.html")]
 pub(super) struct FeedbackFrag {
-    t: &'static Tr,
+    t: Tr,
     digest_id: i64,
     s: i64,
     i: i64,
@@ -161,7 +161,7 @@ pub(super) async fn digest_feedback(
     let now = db::feedback::toggle(&s.db, story, &section.topic, &item.headline, vote).await?;
     if is_htmx(&headers) {
         return render(&FeedbackFrag {
-            t: lang.t(),
+            t: lang.tr(),
             digest_id: id,
             s: f.s,
             i: f.i,
@@ -200,7 +200,7 @@ pub(super) async fn digest_page(
         None => (views::markdown(&d.content), String::new(), Vec::new()),
     };
     render(&DigestPage {
-        t: lang.t(),
+        t: lang.tr(),
         lang,
         title: digest_title(doc.as_ref(), lang, d.created_at),
         nav: "digests",
@@ -228,10 +228,7 @@ pub(super) async fn digest_delete(
     Path(id): Path<i64>,
 ) -> AppResult<Response> {
     db::digests::delete(&s.db, id).await?;
-    Ok(redirect_ok(
-        "/digests",
-        lang.pick("Digest gelöscht.", "Digest deleted."),
-    ))
+    Ok(redirect_ok("/digests", lang.t("digests.digest_deleted")))
 }
 
 // ---------------------------------------------------------------------------

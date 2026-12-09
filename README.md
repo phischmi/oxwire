@@ -230,6 +230,12 @@ cargo test
 OXWIRE_DATA_DIR=./data OXWIRE_LOG_FORMAT=pretty OXWIRE_UI_AUTH=proxy cargo run   # http://localhost:8080
 ```
 
+UI texts (German and English) live in `locales/de.yml` and `locales/en.yml` and are compiled in with
+[rust-i18n](https://github.com/longbridge/rust-i18n). Rust code uses `lang.t("key")`, `lang.tf("key",
+&[("name", &value)])` for `%{name}` placeholders and `lang.plural("key", n)` for `key.one` / `key.other`;
+templates use `{{ t.get("key") }}`. `cargo test` fails if a key is missing in a language, unused, or has
+different placeholders.
+
 CI runs `cargo fmt --check`, `cargo clippy -D warnings` and `cargo test` on every push and builds the
 container image (`:main` for the main branch, `:X.Y.Z` and `:latest` for release tags). Technical details
 live next to the code: module docs in `src/`, configuration in `.env.example`, deployment in

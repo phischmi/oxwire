@@ -1,6 +1,7 @@
-//! UI language: German or English, chosen via cookie or Accept-Language.
+//! UI language, chosen via cookie or Accept-Language. The texts live in
+//! `locales/*.yml` and are compiled in by rust-i18n.
 
-use std::convert::Infallible;
+use std::{borrow::Cow, convert::Infallible};
 
 use axum::{
     extract::FromRequestParts,
@@ -9,7 +10,7 @@ use axum::{
 };
 use chrono::{DateTime, TimeZone, Utc};
 
-use super::tr::{DE, EN, Tr};
+use super::tr::Tr;
 
 pub const COOKIE: &str = "oxwire_lang";
 
@@ -54,19 +55,38 @@ impl Lang {
         }
     }
 
-    pub fn t(self) -> &'static Tr {
-        match self {
-            Lang::De => &DE,
-            Lang::En => &EN,
+    /// Text for a key in `locales/<code>.yml`. A missing key falls back to
+    /// English and then to the key itself; the `locales_complete` test catches both.
+    pub fn t(self, key: &'static str) -> &'static str {
+        match crate::_rust_i18n_try_translate(self.code(), key) {
+            Some(Cow::Borrowed(s)) => s,
+            _ => key,
         }
     }
 
-    /// Pick one of two literal texts.
-    pub fn pick<'a>(self, de: &'a str, en: &'a str) -> &'a str {
-        match self {
-            Lang::De => de,
-            Lang::En => en,
+    /// Text with `%{name}` placeholders filled in.
+    pub fn tf(self, key: &'static str, args: &[(&str, &(dyn std::fmt::Display + Sync))]) -> String {
+        let mut s = self.t(key).to_string();
+        for (name, value) in args {
+            s = s.replace(&format!("%{{{name}}}"), &value.to_string());
         }
+        s
+    }
+
+    /// `<key>.one` for 1, else `<key>.other`; `%{count}` is filled in.
+    pub fn plural(self, key: &'static str, count: i64) -> String {
+        let form = if count == 1 { "one" } else { "other" };
+        let k: &'static str =
+            match crate::_rust_i18n_try_translate(self.code(), format!("{key}.{form}")) {
+                Some(Cow::Borrowed(s)) => s,
+                _ => key,
+            };
+        k.replace("%{count}", &count.to_string())
+    }
+
+    /// String table for the templates: `{{ t.get("key") }}`.
+    pub fn tr(self) -> Tr {
+        Tr(self)
     }
 
     /// Cookie first, then the browser's preference, else German.
@@ -92,9 +112,7 @@ impl Lang {
     pub fn datetime(self, ts: i64) -> String {
         let dt: DateTime<Utc> = DateTime::from_timestamp(ts, 0).unwrap_or_default();
         let local = super::views::tz().from_utc_datetime(&dt.naive_utc());
-        local
-            .format(self.pick("%d.%m.%Y, %H:%M", "%Y-%m-%d %H:%M"))
-            .to_string()
+        local.format(self.t("format.datetime")).to_string()
     }
 
     pub fn opt_datetime(self, ts: Option<i64>) -> String {
@@ -104,25 +122,18 @@ impl Lang {
     /// "vor 5 Min." / "5 min ago"
     pub fn ago(self, ts: i64, now: i64) -> String {
         let d = now - ts;
-        match (self, d) {
-            (Lang::De, ..0) => "in der Zukunft".into(),
-            (Lang::En, ..0) => "in the future".into(),
-            (Lang::De, 0..60) => "gerade eben".into(),
-            (Lang::En, 0..60) => "just now".into(),
-            (Lang::De, 60..3600) => format!("vor {} Min.", d / 60),
-            (Lang::En, 60..3600) => format!("{} min ago", d / 60),
-            (Lang::De, 3600..86_400) => format!("vor {} Std.", d / 3600),
-            (Lang::En, 3600..86_400) => format!("{} h ago", d / 3600),
-            (Lang::De, 86_400..172_800) => "vor 1 Tag".into(),
-            (Lang::En, 86_400..172_800) => "1 day ago".into(),
-            (Lang::De, _) => format!("vor {} Tagen", d / 86_400),
-            (Lang::En, _) => format!("{} days ago", d / 86_400),
+        match d {
+            ..0 => self.t("ago.future").into(),
+            0..60 => self.t("ago.now").into(),
+            60..3600 => self.plural("ago.minutes", d / 60),
+            3600..86_400 => self.plural("ago.hours", d / 3600),
+            _ => self.plural("ago.days", d / 86_400),
         }
     }
 
     pub fn opt_ago(self, ts: Option<i64>, now: i64) -> String {
         ts.map(|t| self.ago(t, now))
-            .unwrap_or_else(|| self.pick("nie", "never").into())
+            .unwrap_or_else(|| self.t("ago.never").into())
     }
 }
 
@@ -217,6 +228,123 @@ mod tests {
         h.insert(header::ACCEPT_LANGUAGE, "de-DE".parse().unwrap());
         h.insert(header::COOKIE, "x=1; oxwire_lang=en".parse().unwrap());
         assert_eq!(Lang::from_headers(&h), Lang::En);
+    }
+
+    fn messages(locale: &str) -> std::collections::BTreeMap<String, String> {
+        crate::_rust_i18n_backend()
+            .messages_for_locale(locale)
+            .unwrap_or_default()
+            .into_iter()
+            .map(|(k, v)| (k.into_owned(), v.into_owned()))
+            .filter(|(k, _)| k != "_version")
+            .collect()
+    }
+
+    fn placeholders(s: &str) -> Vec<&str> {
+        let mut v: Vec<&str> = s
+            .match_indices("%{")
+            .filter_map(|(i, _)| s[i..].find('}').map(|e| &s[i..i + e + 1]))
+            .collect();
+        v.sort();
+        v
+    }
+
+    /// Keys the code asks for: `.t("…")`, `.tf("…"`, `.plural("…"`,
+    /// `t.get("…")` and `tr("…")` in app.js (as `kb.…`).
+    fn used_keys() -> std::collections::BTreeSet<String> {
+        fn walk(dir: &std::path::Path, out: &mut Vec<std::path::PathBuf>) {
+            for e in std::fs::read_dir(dir).unwrap().flatten() {
+                let p = e.path();
+                if p.is_dir() {
+                    walk(&p, out);
+                } else {
+                    out.push(p);
+                }
+            }
+        }
+        fn quoted_after<'a>(text: &'a str, pat: &str) -> Vec<&'a str> {
+            text.match_indices(pat)
+                // `t.get(` only as a whole word, not `st.get(` or `map.get(`.
+                .filter(|(i, _)| {
+                    !pat.starts_with('t')
+                        || !text[..*i]
+                            .ends_with(|c: char| c.is_alphanumeric() || c == '_' || c == '.')
+                })
+                .filter_map(|(i, _)| {
+                    // rustfmt may put the key on the next line.
+                    let rest = text[i + pat.len()..].trim_start().strip_prefix('"')?;
+                    let key = &rest[..rest.find('"')?];
+                    let ok = !key.is_empty()
+                        && key.bytes().all(|b| {
+                            b.is_ascii_lowercase() || b.is_ascii_digit() || b == b'_' || b == b'.'
+                        });
+                    ok.then_some(key)
+                })
+                .collect()
+        }
+        let root = std::path::Path::new(env!("CARGO_MANIFEST_DIR"));
+        let mut files = Vec::new();
+        walk(&root.join("src"), &mut files);
+        walk(&root.join("templates"), &mut files);
+        let mut keys = std::collections::BTreeSet::new();
+        for f in files {
+            // Comments may show examples, not real keys.
+            let text: String = std::fs::read_to_string(&f)
+                .unwrap()
+                .lines()
+                .filter(|l| !l.trim_start().starts_with("//"))
+                .collect::<Vec<_>>()
+                .join("\n");
+            for pat in [".t(", ".tf(", "t.get("] {
+                keys.extend(quoted_after(&text, pat).into_iter().map(String::from));
+            }
+            for k in quoted_after(&text, ".plural(") {
+                keys.insert(format!("{k}.one"));
+                keys.insert(format!("{k}.other"));
+            }
+        }
+        let js = std::fs::read_to_string(root.join("static/app.js")).unwrap();
+        keys.extend(
+            quoted_after(&js, "tr(")
+                .into_iter()
+                .map(|k| format!("kb.{k}")),
+        );
+        keys
+    }
+
+    #[test]
+    fn locales_complete() {
+        let en = messages("en");
+        assert!(en.len() > 300, "locales not loaded");
+        for lang in [Lang::De, Lang::En] {
+            let m = messages(lang.code());
+            let missing: Vec<_> = en.keys().filter(|k| !m.contains_key(*k)).collect();
+            let extra: Vec<_> = m.keys().filter(|k| !en.contains_key(*k)).collect();
+            assert!(
+                missing.is_empty() && extra.is_empty(),
+                "{}: missing {missing:?}, extra {extra:?}",
+                lang.code()
+            );
+            for (k, v) in &m {
+                assert_eq!(
+                    placeholders(v),
+                    placeholders(&en[k]),
+                    "placeholders of {k} in {}",
+                    lang.code()
+                );
+            }
+        }
+        let used = used_keys();
+        let undefined: Vec<_> = used.iter().filter(|k| !en.contains_key(*k)).collect();
+        assert!(
+            undefined.is_empty(),
+            "keys used but not in locales/: {undefined:?}"
+        );
+        let unused: Vec<_> = en.keys().filter(|k| !used.contains(*k)).collect();
+        assert!(
+            unused.is_empty(),
+            "keys in locales/ that nothing uses: {unused:?}"
+        );
     }
 
     #[test]

@@ -39,7 +39,7 @@ pub(super) struct ClientVm {
 #[derive(Template)]
 #[template(path = "settings.html")]
 pub(super) struct SettingsPage {
-    t: &'static Tr,
+    t: Tr,
     lang: Lang,
     title: String,
     nav: &'static str,
@@ -87,58 +87,36 @@ pub(super) struct SettingsPage {
 const FEEDBACK_SHOWN: i64 = 50;
 
 pub(super) fn setting_meta(lang: Lang) -> [(&'static str, &'static str, &'static str); 6] {
-    let p = |de, en| lang.pick(de, en);
     [
         (
             "poll_interval_min",
-            p("Poll-Intervall (Minuten)", "Poll interval (minutes)"),
-            p(
-                "Wie oft jeder Feed abgerufen wird.",
-                "How often each feed is fetched.",
-            ),
+            lang.t("setting.poll_interval_min.label"),
+            lang.t("setting.poll_interval_min.hint"),
         ),
         (
             "batch_limit",
-            p("Batch-Limit", "Batch limit"),
-            p(
-                "Maximale Artikel pro get_pending_articles.",
-                "Maximum articles per get_pending_articles.",
-            ),
+            lang.t("setting.batch_limit.label"),
+            lang.t("setting.batch_limit.hint"),
         ),
         (
             "auto_ack_days",
-            p("Auto-Quittierung (Tage)", "Auto-acknowledge (days)"),
-            p(
-                "Artikel, die länger offen sind, werden automatisch quittiert.",
-                "Articles pending for longer are acknowledged automatically.",
-            ),
+            lang.t("setting.auto_ack_days.label"),
+            lang.t("setting.auto_ack_days.hint"),
         ),
         (
             "teaser_chars",
-            p("Teaser-Länge (Zeichen)", "Teaser length (characters)"),
-            p(
-                "Länge der Zusammenfassung pro Artikel für die KI.",
-                "Length of the summary per article for the AI.",
-            ),
+            lang.t("setting.teaser_chars.label"),
+            lang.t("setting.teaser_chars.hint"),
         ),
         (
             "retention_days",
-            p("Aufbewahrung (Tage)", "Retention (days)"),
-            p(
-                "Quittierte Artikel werden danach gelöscht, gemerkte bleiben.",
-                "Acknowledged articles are deleted afterwards; starred ones are kept.",
-            ),
+            lang.t("setting.retention_days.label"),
+            lang.t("setting.retention_days.hint"),
         ),
         (
             "stale_ack_hours",
-            p(
-                "Warnschwelle Quittierung (Stunden)",
-                "Acknowledgement warning (hours)",
-            ),
-            p(
-                "Ab wann das Dashboard warnt, dass keine Quittierung kam.",
-                "When the dashboard warns that no acknowledgement arrived.",
-            ),
+            lang.t("setting.stale_ack_hours.label"),
+            lang.t("setting.stale_ack_hours.hint"),
         ),
     ]
 }
@@ -186,21 +164,14 @@ pub(super) async fn settings_view(
             let name = c
                 .client_name
                 .clone()
-                .unwrap_or_else(|| lang.pick("Unbenannt", "Unnamed").into());
+                .unwrap_or_else(|| lang.t("settings.unnamed").into());
             ClientVm {
-                revoke_confirm: match lang {
-                    Lang::De => format!(
-                        "Client „{name}“ trennen? Geplante Läufe schlagen danach fehl, bis du neu verbindest."
-                    ),
-                    Lang::En => format!(
-                        "Disconnect client “{name}”? Scheduled runs will fail until you reconnect."
-                    ),
-                },
+                revoke_confirm: lang.tf("settings.client_revoke_confirm", &[("name", &name)]),
                 name,
                 kind: if c.kind == "cimd" {
-                    lang.pick("Metadata-Dokument", "metadata document").into()
+                    lang.t("settings.metadata_document").into()
                 } else {
-                    lang.pick("Registriert", "registered").into()
+                    lang.t("settings.registered").into()
                 },
                 connected: lang.datetime(c.created_at),
                 last_used: lang.opt_ago(c.last_used_at, now),
@@ -254,9 +225,9 @@ pub(super) async fn settings_view(
         push_secure,
         feedback,
         feedback_more_count,
-        t: lang.t(),
+        t: lang.tr(),
         lang,
-        title: lang.t().nav_settings.into(),
+        title: lang.t("nav_settings").into(),
         nav: "settings",
         flash,
         skip_read: cur.skip_read(),
@@ -275,27 +246,17 @@ pub(super) async fn settings_view(
             .as_ref()
             .map(|t| format!("{}/feed/{t}/digests.atom", s.cfg.base())),
         open,
-        ack_all_text: match lang {
-            Lang::De => format!(
-                "Alle {open} offenen Artikel als erledigt markieren, z. B. nach einem langen Ausfall, wenn du keinen Nachhol-Digest möchtest."
-            ),
-            Lang::En => format!(
-                "Mark all {open} pending articles as done, e.g. after a long outage when you don't want a catch-up digest."
-            ),
-        },
-        ack_all_confirm: match lang {
-            Lang::De => format!("Wirklich alle {open} offenen Artikel quittieren?"),
-            Lang::En => format!("Really acknowledge all {open} pending articles?"),
-        },
+        ack_all_text: lang.tf("settings.ack_all_text", &[("n", &open)]),
+        ack_all_confirm: lang.tf("settings.ack_all_confirm", &[("n", &open)]),
         greader_url: s.cfg.base(),
         greader_user: db::greader::user(&s.db).await?,
         greader_enabled: db::greader::enabled(&s.db).await?,
         greader_sessions: match (sessions, last_session) {
-            (0, _) | (_, None) => lang.pick("keine", "none").into(),
-            (n, Some(t)) => match lang {
-                Lang::De => format!("{n}, zuletzt aktiv {}", lang.ago(t, now)),
-                Lang::En => format!("{n}, last active {}", lang.ago(t, now)),
-            },
+            (0, _) | (_, None) => lang.t("settings.none").into(),
+            (n, Some(t)) => lang.tf(
+                "settings.sessions_last_active",
+                &[("n", &n), ("ago", &lang.ago(t, now))],
+            ),
         },
         new_password,
         login_enabled: s.cfg.ui_auth == crate::config::UiAuth::Password,
@@ -320,20 +281,17 @@ pub(super) async fn settings_view(
 
 /// Rough cost of one digest: "ca. 0,10 $" / "about $0.10"
 fn per_digest(lang: Lang, usd: f64) -> String {
-    match (lang, usd < 0.01) {
-        (Lang::De, true) => "unter 1 Cent".into(),
-        (Lang::En, true) => "under 1 cent".into(),
-        (Lang::De, false) => format!("ca. {}", money(lang, usd)),
-        (Lang::En, false) => format!("about {}", money(lang, usd)),
+    if usd < 0.01 {
+        lang.t("settings.under_one_cent").into()
+    } else {
+        lang.tf("settings.about", &[("amount", &money(lang, usd))])
     }
 }
 
 /// "0,84 $" / "$0.84"
 pub(super) fn money(lang: Lang, usd: f64) -> String {
-    match lang {
-        Lang::De => format!("{usd:.2} $").replace('.', ","),
-        Lang::En => format!("${usd:.2}"),
-    }
+    lang.tf("format.usd", &[("amount", &format!("{usd:.2}"))])
+        .replace('.', lang.t("number.decimal_sep"))
 }
 
 pub(super) async fn settings_api(
@@ -354,26 +312,13 @@ pub(super) async fn settings_api(
         Err(bad) => {
             return Ok(redirect_err(
                 BACK,
-                &match lang {
-                    Lang::De => format!(
-                        "Ungültige Uhrzeit {bad}. Schreib sie als HH:MM, z. B. 07:00, 18:00."
-                    ),
-                    Lang::En => {
-                        format!("Invalid time {bad}. Write times as HH:MM, e.g. 07:00, 18:00.")
-                    }
-                },
+                &lang.tf("settings.invalid_time", &[("time", &bad)]),
             ));
         }
     };
     let enabled = values("enabled").any(|v| v == "1");
     if enabled && times.is_empty() {
-        return Ok(redirect_err(
-            BACK,
-            lang.pick(
-                "Gib mindestens eine Uhrzeit an.",
-                "Enter at least one time.",
-            ),
-        ));
+        return Ok(redirect_err(BACK, lang.t("settings.time_missing")));
     }
     let (has_claude, has_openai) = s.api.providers();
     let provider = match crate::llm::Provider::parse(field("provider")) {
@@ -384,13 +329,7 @@ pub(super) async fn settings_api(
     let openai_model = field("openai_model").trim();
     if enabled && has_openai && provider == crate::llm::Provider::OpenAi && openai_model.is_empty()
     {
-        return Ok(redirect_err(
-            BACK,
-            lang.pick(
-                "Gib den Namen des Modells an, z. B. gpt-5-mini oder llama3.3.",
-                "Enter the model name, e.g. gpt-5-mini or llama3.3.",
-            ),
-        ));
+        return Ok(redirect_err(BACK, lang.t("settings.model_missing")));
     }
     let current = s.api.settings().await?;
     let settings = crate::llm::ApiSettings {
@@ -405,17 +344,10 @@ pub(super) async fn settings_api(
         } else {
             current.openai_model
         },
-        lang: Some(if field("lang") == "en" {
-            Lang::En
-        } else {
-            Lang::De
-        }),
+        lang: Some(Lang::parse(field("lang")).unwrap_or_default()),
     };
     settings.save(&s.db, s.cfg.timezone).await?;
-    Ok(redirect_ok(
-        BACK,
-        lang.pick("Einstellungen gespeichert.", "Settings saved."),
-    ))
+    Ok(redirect_ok(BACK, lang.t("settings.settings_saved")))
 }
 
 pub(super) async fn settings_page(
@@ -447,18 +379,12 @@ pub(super) async fn settings_save(
         } else {
             return Ok(redirect_err(
                 "/settings",
-                &match lang {
-                    Lang::De => format!("Ungültiger Wert für {key}."),
-                    Lang::En => format!("Invalid value for {key}."),
-                },
+                &lang.tf("settings.invalid_value", &[("key", &key)]),
             ));
         }
     }
     s.poller.wake();
-    Ok(redirect_ok(
-        "/settings",
-        lang.pick("Einstellungen gespeichert.", "Settings saved."),
-    ))
+    Ok(redirect_ok("/settings", lang.t("settings.settings_saved")))
 }
 
 #[derive(Debug, Deserialize)]
@@ -477,20 +403,14 @@ pub(super) async fn settings_reader(
         db::greader::disable(&s.db).await?;
         return Ok(redirect_ok(
             "/settings#reader-api",
-            lang.pick(
-                "Reader-Schnittstelle deaktiviert, alle Apps abgemeldet.",
-                "Reader interface disabled, all apps signed out.",
-            ),
+            lang.t("settings.reader_disabled"),
         ));
     }
     let user = f.user.trim();
     if user.is_empty() || user.chars().count() > 60 || user.contains(char::is_whitespace) {
         return Ok(redirect_err(
             "/settings#reader-api",
-            lang.pick(
-                "Benutzername: 1–60 Zeichen, keine Leerzeichen.",
-                "User name: 1–60 characters, no spaces.",
-            ),
+            lang.t("settings.reader_user_invalid"),
         ));
     }
     // Generated, so it is strong enough for a plain SHA-256 at rest.
@@ -498,13 +418,7 @@ pub(super) async fn settings_reader(
     db::greader::set_credentials(&s.db, user, &password).await?;
     tracing::info!("reader API password changed");
     let flash = Flash {
-        ok: Some(
-            lang.pick(
-                "Neues Passwort erzeugt. Bisher angemeldete Apps müssen sich neu anmelden.",
-                "New password generated. Apps signed in before have to sign in again.",
-            )
-            .into(),
-        ),
+        ok: Some(lang.t("settings.reader_password_generated").into()),
         err: None,
     };
     let mut resp = settings_view(&s, lang, flash, Some(password)).await?;
@@ -527,7 +441,7 @@ pub(super) async fn feedback_delete(
     }
     Ok(redirect_ok(
         "/settings#feedback",
-        lang.pick("Feedback gelöscht.", "Feedback deleted."),
+        lang.t("settings.feedback_deleted"),
     ))
 }
 
@@ -547,22 +461,13 @@ pub(super) async fn client_revoke(
     if is_htmx(&headers) {
         return Ok(Html("").into_response());
     }
-    Ok(redirect_ok(
-        "/settings",
-        lang.pick(
-            "Client getrennt. Seine Tokens sind ungültig.",
-            "Client disconnected. Its tokens are invalid now.",
-        ),
-    ))
+    Ok(redirect_ok("/settings", lang.t("settings.client_revoked")))
 }
 
 pub(super) async fn ack_all(State(s): State<AppState>, lang: Lang) -> AppResult<Response> {
     let n = s.digest.ack_all_manual().await?;
     Ok(redirect_ok(
         "/settings",
-        &match lang {
-            Lang::De => format!("{n} offene Artikel manuell quittiert."),
-            Lang::En => format!("{n} pending articles acknowledged manually."),
-        },
+        &lang.plural("settings.acked_manually", n as i64),
     ))
 }

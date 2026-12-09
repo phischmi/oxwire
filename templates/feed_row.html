@@ -5,23 +5,23 @@
   </td>
   <td class="hide-sm">{% if let Some(tp) = f.topic %}<span class="badge accent">{{ tp }}</span>{% else %}<span class="muted small">–</span>{% endif %}</td>
   <td>
-    {% if !f.enabled %}<span class="badge">{{ t.disabled }}</span>
-    {% else if f.error_count > 0 %}<span class="badge danger" title="{% if let Some(e) = f.last_error %}{{ e }}{% endif %}">{{ t.error }} {{ f.error_count }}×</span>
+    {% if !f.enabled %}<span class="badge">{{ t.get("disabled") }}</span>
+    {% else if f.error_count > 0 %}<span class="badge danger" title="{% if let Some(e) = f.last_error %}{{ e }}{% endif %}">{{ t.get("error") }} {{ f.error_count }}×</span>
       {% if let Some(e) = f.last_error %}<div class="small muted break">{{ e }}</div>{% endif %}
     {% else %}<span class="badge ok">OK</span>{% endif %}
-    <div class="small muted nowrap">{{ t.fetched }} {{ f.last_fetched }}</div>
+    <div class="small muted nowrap">{{ t.get("fetched") }} {{ f.last_fetched }}</div>
   </td>
   <td class="hide-sm nowrap"><a href="/articles?feed={{ f.id }}"><strong>{{ f.unread_count }}</strong></a> <span class="muted small">/ {{ f.article_count }}</span></td>
   <td class="actions">
     <form method="post" action="/feeds/{{ f.id }}/refresh" class="inline"
           hx-post="/feeds/{{ f.id }}/refresh" hx-target="closest tr" hx-swap="outerHTML">
-      <button class="sm" type="submit" title="{{ t.fetch_now }}">↻</button>
+      <button class="sm" type="submit" title="{{ t.get("fetch_now") }}">↻</button>
     </form>
-    <a class="btn sm" href="/feeds/{{ f.id }}">{{ t.edit }}</a>
+    <a class="btn sm" href="/feeds/{{ f.id }}">{{ t.get("edit") }}</a>
     <form method="post" action="/feeds/{{ f.id }}/delete" class="inline"
           hx-post="/feeds/{{ f.id }}/delete" hx-target="closest tr" hx-swap="outerHTML"
           hx-confirm="{{ f.delete_confirm }}">
-      <button class="sm danger" type="submit" title="{{ t.delete }}">✕</button>
+      <button class="sm danger" type="submit" title="{{ t.get("delete") }}">✕</button>
     </form>
   </td>
 </tr>

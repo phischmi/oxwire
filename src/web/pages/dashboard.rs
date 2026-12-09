@@ -5,7 +5,7 @@ use super::*;
 #[derive(Template)]
 #[template(path = "dashboard.html")]
 pub(super) struct DashboardPage {
-    t: &'static Tr,
+    t: Tr,
     lang: Lang,
     title: String,
     nav: &'static str,
@@ -51,26 +51,22 @@ async fn api_card(s: &AppState, lang: Lang, now: i64) -> AppResult<Option<ApiCar
         .then(|| crate::llm::next_run(local_now, &st.times))
         .flatten();
     let (headline, headline_sub) = match (running, next) {
-        (true, _) => (lang.t().api_running.to_string(), String::new()),
+        (true, _) => (lang.t("api_running").to_string(), String::new()),
         (false, Some(n)) => (
             format!(
                 "{} {}",
                 if n.date_naive() == local_now.date_naive() {
-                    lang.pick("heute", "today")
+                    lang.t("dashboard.today")
                 } else {
-                    lang.pick("morgen", "tomorrow")
+                    lang.t("dashboard.tomorrow")
                 },
                 n.format("%H:%M")
             ),
-            lang.pick("nächster Lauf", "next run").into(),
+            lang.t("dashboard.next_run").into(),
         ),
         (false, None) => (
-            lang.pick("Aus", "Off").into(),
-            lang.pick(
-                "in den Einstellungen einschalten",
-                "switch it on in the settings",
-            )
-            .into(),
+            lang.t("dashboard.off").into(),
+            lang.t("dashboard.switch_on_in_settings").into(),
         ),
     };
 
@@ -78,31 +74,23 @@ async fn api_card(s: &AppState, lang: Lang, now: i64) -> AppResult<Option<ApiCar
     let mut class = "";
     let mut error = None;
     let last = match &last_run {
-        None => lang.pick("Noch kein Lauf", "No run yet").to_string(),
+        None => lang.t("dashboard.no_run_yet").to_string(),
         Some(r) => {
             let when = lang.ago(r.started_at, now);
             let what = match r.status.as_str() {
-                "running" => lang.pick("läuft", "running").to_string(),
-                "empty" => lang.pick("nichts offen", "nothing pending").to_string(),
+                "running" => lang.t("dashboard.running").to_string(),
+                "empty" => lang.t("dashboard.nothing_pending").to_string(),
                 "error" => {
                     class = "danger";
                     error = r.error.clone();
-                    lang.pick("fehlgeschlagen", "failed").to_string()
+                    lang.t("dashboard.failed").to_string()
                 }
                 _ => {
                     class = "ok";
-                    match (lang, r.digests) {
-                        (Lang::De, 1) => "1 Digest".into(),
-                        (Lang::De, n) => format!("{n} Digests"),
-                        (Lang::En, 1) => "1 digest".into(),
-                        (Lang::En, n) => format!("{n} digests"),
-                    }
+                    lang.plural("dashboard.digests", r.digests)
                 }
             };
-            match lang {
-                Lang::De => format!("Letzter Lauf {when}: {what}"),
-                Lang::En => format!("Last run {when}: {what}"),
-            }
+            lang.tf("dashboard.last_run", &[("when", &when), ("what", &what)])
         }
     };
 
@@ -130,21 +118,16 @@ async fn api_card(s: &AppState, lang: Lang, now: i64) -> AppResult<Option<ApiCar
         parts.push(format!(
             "{} {}",
             super::settings::money(lang, usd),
-            lang.pick("(geschätzt)", "(estimated)")
+            lang.t("dashboard.estimated")
         ));
     }
     if tokens > 0 {
         parts.push(format!("{} Tokens", group_thousands(tokens, lang)));
     }
-    let runs = match (lang, runs) {
-        (Lang::De, 1) => "1 Lauf".to_string(),
-        (Lang::De, n) => format!("{n} Läufe"),
-        (Lang::En, 1) => "1 run".to_string(),
-        (Lang::En, n) => format!("{n} runs"),
-    };
+    let runs = lang.plural("dashboard.runs", runs as i64);
     let month = format!(
         "{}: {} · {runs}",
-        lang.pick("Diesen Monat", "This month"),
+        lang.t("dashboard.this_month"),
         parts.join(" + ")
     );
     Ok(Some(ApiCardVm {
@@ -160,7 +143,7 @@ async fn api_card(s: &AppState, lang: Lang, now: i64) -> AppResult<Option<ApiCar
 
 /// 1234567 → "1.234.567" / "1,234,567"
 fn group_thousands(n: i64, lang: Lang) -> String {
-    let sep = lang.pick(".", ",");
+    let sep = lang.t("number.thousands_sep");
     let digits = n.abs().to_string();
     let mut out = String::new();
     for (i, c) in digits.chars().enumerate() {
@@ -174,27 +157,15 @@ fn group_thousands(n: i64, lang: Lang) -> String {
 
 pub(super) async fn api_digest_run(State(s): State<AppState>, lang: Lang) -> AppResult<Response> {
     if !s.api.configured() {
-        return Ok(redirect_err(
-            "/",
-            lang.pick("Keine API eingerichtet.", "No API set up."),
-        ));
+        return Ok(redirect_err("/", lang.t("dashboard.no_api_set_up")));
     }
     if !s.api.spawn_manual() {
         return Ok(redirect_err(
             "/",
-            lang.pick(
-                "Es läuft schon ein Digest.",
-                "A digest run is already going on.",
-            ),
+            lang.t("dashboard.digest_already_running"),
         ));
     }
-    Ok(redirect_ok(
-        "/",
-        lang.pick(
-            "Digest wird erstellt. Das dauert meist ein bis zwei Minuten; lade die Seite danach neu.",
-            "Creating the digest. This usually takes a minute or two; reload the page afterwards.",
-        ),
-    ))
+    Ok(redirect_ok("/", lang.t("dashboard.digest_started")))
 }
 
 pub(super) async fn dashboard(
@@ -208,8 +179,8 @@ pub(super) async fn dashboard(
     let stale = settings.stale_ack_hours * 3600;
 
     let (ack_class, ack_headline) = match st.last_ack {
-        None if st.open == 0 => ("", lang.pick("Noch keine", "None yet").to_string()),
-        None => ("danger", lang.pick("Noch nie", "Never").to_string()),
+        None if st.open == 0 => ("", lang.t("dashboard.none_yet").to_string()),
+        None => ("danger", lang.t("dashboard.never").to_string()),
         Some(t) => {
             let age = now - t;
             let class = if age < stale || st.open == 0 {
@@ -248,43 +219,29 @@ pub(super) async fn dashboard(
         .next()
         .map(|d| (d.id, lang.ago(d.created_at, now), d.preview(280)));
     let iv = settings.poll_interval_min;
-    let feeds_sub = match (lang, failing.len()) {
-        (Lang::De, 0) => format!("alle ohne Fehler · alle {iv} Min."),
-        (Lang::De, n) => format!("{n} mit Fehlern · alle {iv} Min."),
-        (Lang::En, 0) => format!("all healthy · every {iv} min"),
-        (Lang::En, n) => format!("{n} failing · every {iv} min"),
+    let feeds_sub = match failing.len() {
+        0 => lang.tf("dashboard.feeds_healthy", &[("interval", &iv)]),
+        n => lang.tf("dashboard.feeds_failing", &[("n", &n), ("interval", &iv)]),
     };
     let h = settings.stale_ack_hours;
 
     render(&DashboardPage {
-        t: lang.t(),
+        t: lang.tr(),
         lang,
-        title: lang.t().nav_dashboard.into(),
+        title: lang.t("nav_dashboard").into(),
         nav: "dashboard",
         flash,
         open: st.open,
         unread: db::articles::count_unread(&s.db).await?,
-        oldest_open: match (lang, st.oldest_open) {
-            (Lang::De, Some(t)) => format!("ältester {}", lang.ago(t, now)),
-            (Lang::En, Some(t)) => format!("oldest {}", lang.ago(t, now)),
-            (_, None) => lang.pick("alles erledigt", "nothing pending").into(),
+        oldest_open: match st.oldest_open {
+            Some(t) => lang.tf("dashboard.oldest", &[("ago", &lang.ago(t, now))]),
+            None => lang.t("dashboard.all_done").into(),
         },
         ack_class,
         ack_headline,
         ack_abs: lang.opt_datetime(st.last_ack),
         last_pending_call: lang.opt_ago(st.last_pending_call, now),
-        stale_warning: match lang {
-            Lang::De => {
-                format!(
-                    "Seit über {h} Std. kein Digest quittiert – laufen die geplanten Läufe noch?"
-                )
-            }
-            Lang::En => {
-                format!(
-                    "No digest acknowledged for over {h} h – are the scheduled runs still working?"
-                )
-            }
-        },
+        stale_warning: lang.tf("dashboard.stale_warning", &[("hours", &h)]),
         feed_count,
         feeds_sub,
         failing,
@@ -306,12 +263,9 @@ pub(super) async fn poll_all(
     if is_htmx(&headers) {
         return Ok(Html(format!(
             "<span class=\"badge ok\">{}</span>",
-            lang.pick("Abruf gestartet", "Fetch started")
+            lang.t("dashboard.fetch_started")
         ))
         .into_response());
     }
-    Ok(redirect_ok(
-        "/",
-        lang.pick("Abruf aller Feeds gestartet.", "Fetching all feeds."),
-    ))
+    Ok(redirect_ok("/", lang.t("dashboard.fetching_all_feeds")))
 }

@@ -22,10 +22,7 @@ pub(super) async fn push_devices(s: &AppState, lang: Lang) -> AppResult<Vec<Push
             failing: d.fail_count > 0,
             status: match (&d.last_error, d.last_ok_at) {
                 (Some(e), _) => e.clone(),
-                (None, Some(t)) => match lang {
-                    Lang::De => format!("zuletzt zugestellt {}", lang.ago(t, now)),
-                    Lang::En => format!("last delivered {}", lang.ago(t, now)),
-                },
+                (None, Some(t)) => lang.tf("push.last_delivered", &[("ago", &lang.ago(t, now))]),
                 (None, None) => String::new(),
             },
         })
@@ -144,10 +141,7 @@ pub(super) async fn push_delete(
     if is_htmx(&headers) {
         return Ok(Html("").into_response());
     }
-    Ok(redirect_ok(
-        "/settings#push",
-        lang.pick("Gerät entfernt.", "Device removed."),
-    ))
+    Ok(redirect_ok("/settings#push", lang.t("push.device_removed")))
 }
 
 pub(super) async fn push_test(State(s): State<AppState>, lang: Lang) -> AppResult<Response> {
@@ -155,45 +149,21 @@ pub(super) async fn push_test(State(s): State<AppState>, lang: Lang) -> AppResul
         .push
         .send_all(|l| crate::push::Message {
             title: "oxwire".into(),
-            body: l
-                .pick(
-                    "Push-Nachrichten funktionieren. So meldet sich oxwire bei neuen Digests.",
-                    "Push notifications work. This is how oxwire tells you about new digests.",
-                )
-                .into(),
+            body: l.t("push.test_message").into(),
             url: "/settings#push".into(),
             tag: "test".into(),
         })
         .await?;
-    let msg = match lang {
-        Lang::De => format!(
-            "Testnachricht an {} Gerät(e) gesendet{}{}.",
-            r.sent,
-            if r.failed > 0 {
-                format!(", {} fehlgeschlagen", r.failed)
-            } else {
-                String::new()
-            },
-            if r.removed > 0 {
-                format!(", {} abgelaufene entfernt", r.removed)
-            } else {
-                String::new()
-            }
-        ),
-        Lang::En => format!(
-            "Test notification sent to {} device(s){}{}.",
-            r.sent,
-            if r.failed > 0 {
-                format!(", {} failed", r.failed)
-            } else {
-                String::new()
-            },
-            if r.removed > 0 {
-                format!(", {} expired ones removed", r.removed)
-            } else {
-                String::new()
-            }
-        ),
+    let msg = {
+        let mut m = lang.plural("push.test_sent", r.sent as i64);
+        if r.failed > 0 {
+            m.push_str(&lang.tf("push.test_failed", &[("n", &r.failed)]));
+        }
+        if r.removed > 0 {
+            m.push_str(&lang.tf("push.test_removed", &[("n", &r.removed)]));
+        }
+        m.push('.');
+        m
     };
     Ok(if r.failed > 0 {
         redirect_err("/settings#push", &msg)

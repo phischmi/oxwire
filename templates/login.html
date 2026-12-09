@@ -5,36 +5,36 @@
     <h1>{{ title }}</h1>
     {% if let Some(err) = error %}<div class="alert danger" role="alert">{{ err }}</div>{% endif %}
     {% if setup %}
-    <p>{{ t.setup_intro }}</p>
+    <p>{{ t.get("setup_intro") }}</p>
     <form method="post" action="/setup">
       <input type="hidden" name="next" value="{{ next }}">
       <input type="text" name="username" value="oxwire" autocomplete="username" hidden>
       <div class="form-row">
-        <label for="code">{{ t.setup_code }}</label>
+        <label for="code">{{ t.get("setup_code") }}</label>
         <input id="code" name="code" type="text" required autocomplete="one-time-code" autocapitalize="characters" spellcheck="false" placeholder="XXXX-XXXX-XXXX" class="mono">
-        <div class="hint">{{ t.setup_code_hint }}</div>
+        <div class="hint">{{ t.get("setup_code_hint") }}</div>
       </div>
       <div class="form-row">
-        <label for="password">{{ t.new_login_password }}</label>
+        <label for="password">{{ t.get("new_login_password") }}</label>
         <input id="password" name="password" type="password" required minlength="{{ min_len }}" autocomplete="new-password">
       </div>
       <div class="form-row">
-        <label for="password2">{{ t.repeat_password }}</label>
+        <label for="password2">{{ t.get("repeat_password") }}</label>
         <input id="password2" name="password2" type="password" required minlength="{{ min_len }}" autocomplete="new-password">
       </div>
-      <div class="form-actions"><button class="primary" type="submit">{{ t.setup_button }}</button></div>
+      <div class="form-actions"><button class="primary" type="submit">{{ t.get("setup_button") }}</button></div>
     </form>
     {% else %}
     <form method="post" action="/login">
       <input type="hidden" name="next" value="{{ next }}">
       <input type="text" name="username" value="oxwire" autocomplete="username" hidden>
       <div class="form-row">
-        <label for="password">{{ t.password }}</label>
+        <label for="password">{{ t.get("password") }}</label>
         <input id="password" name="password" type="password" required autofocus autocomplete="current-password">
       </div>
-      <div class="form-actions"><button class="primary" type="submit">{{ t.login_button }}</button></div>
+      <div class="form-actions"><button class="primary" type="submit">{{ t.get("login_button") }}</button></div>
     </form>
-    <p class="hint">{{ t.forgot_password_hint }}</p>
+    <p class="hint">{{ t.get("forgot_password_hint") }}</p>
     {% endif %}
   </div>
 </div>
