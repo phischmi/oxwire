@@ -190,7 +190,6 @@
   </form>
   <div class="form-actions mt">
     <form method="post" action="/settings/sessions/revoke"><button type="submit" {% if login_sessions < 2 %}disabled{% endif %}>{{ t.get("logout_others") }}</button></form>
-    <form method="post" action="/logout"><button type="submit">{{ t.get("logout") }}</button></form>
   </div>
   <p class="hint">{{ t.get("forgot_password_hint") }}</p>
   {% else %}

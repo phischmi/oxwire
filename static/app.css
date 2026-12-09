@@ -130,15 +130,27 @@ nav.main a {
 nav.main a:hover { background: var(--surface-2); text-decoration: none; color: var(--text); }
 nav.main a.active { background: var(--accent-soft); color: var(--accent); }
 
-.theme-toggle {
+.topbar-actions { display: flex; align-items: center; gap: .5rem; margin-left: auto; }
+.topbar-form { display: contents; }
+.topbar-btn {
+  display: inline-flex;
+  align-items: center;
+  gap: .35rem;
+  height: 2rem;
+  min-width: 2rem;
+  justify-content: center;
   border: 1px solid var(--border);
   background: var(--surface);
   color: var(--muted);
   border-radius: 8px;
-  padding: .3rem .55rem;
+  padding: 0 .55rem;
   cursor: pointer;
+  font: inherit;
   font-size: .95rem;
+  line-height: 1;
 }
+.topbar-btn:hover { background: var(--surface-2); text-decoration: none; color: var(--text); }
+.topbar-icon { width: 1em; height: 1em; fill: none; stroke: currentColor; stroke-width: 1.5; stroke-linecap: round; stroke-linejoin: round; }
 
 main {
   max-width: 1100px;
@@ -311,16 +323,7 @@ input[type=file] { font: inherit; color: var(--muted); }
 
 /* ---------- Reading ---------- */
 
-.lang-toggle {
-  border: 1px solid var(--border);
-  border-radius: 8px;
-  padding: .3rem .5rem;
-  color: var(--muted);
-  font-size: .8rem;
-  font-weight: 700;
-  letter-spacing: .04em;
-}
-.lang-toggle:hover { background: var(--surface-2); text-decoration: none; color: var(--text); }
+.lang-toggle span { font-size: .8rem; font-weight: 700; letter-spacing: .04em; }
 
 .tabs { display: flex; gap: .25rem; margin-bottom: .8rem; border-bottom: 1px solid var(--border); }
 .tabs a {
@@ -423,7 +426,6 @@ details > summary { cursor: pointer; font-weight: 600; }
 a.card-link { display: block; color: inherit; text-decoration: none; }
 a.card-link:hover { border-color: var(--accent); }
 .page-head.mb-s { margin-bottom: .5rem; }
-.lang-toggle { margin-left: auto; }
 input[type=text], input[type=password], input[type=url], input[type=number], input[type=search], select { height: 2.6rem; }
 li.article .article-summary {
   display: -webkit-box;
