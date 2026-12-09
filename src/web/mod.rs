@@ -33,7 +33,19 @@ pub const ASSET_VERSION: &str = env!("CARGO_PKG_VERSION");
 /// `repository` in Cargo.toml at their own code.
 pub const SOURCE_URL: &str = env!("CARGO_PKG_REPOSITORY");
 
+/// Whether the UI uses oxwire's own password login (and so shows a sign-out
+/// button in the top bar). Set once in [`router`] from the config.
+static PASSWORD_LOGIN: std::sync::atomic::AtomicBool = std::sync::atomic::AtomicBool::new(false);
+
+pub fn password_login() -> bool {
+    PASSWORD_LOGIN.load(std::sync::atomic::Ordering::Relaxed)
+}
+
 pub fn router(state: AppState, shutdown: CancellationToken) -> Router {
+    PASSWORD_LOGIN.store(
+        state.cfg.ui_auth == crate::config::UiAuth::Password,
+        std::sync::atomic::Ordering::Relaxed,
+    );
     let mcp_service = mcp::service(state.digest.clone(), &state.cfg, shutdown);
 
     // Machine-facing endpoints, called by Claude's backend and reader apps.
