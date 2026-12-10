@@ -36,6 +36,14 @@
         </select>
         <div class="hint">{{ t.get("feed_full_text_hint") }}</div>
       </div>
+      <div>
+        <label for="strip_boilerplate">{{ t.get("feed_boilerplate") }}</label>
+        <select id="strip_boilerplate" name="strip_boilerplate">
+          <option value="1" {% if strip_boilerplate %}selected{% endif %}>{{ t.get("full_text_on") }}</option>
+          <option value="0" {% if !strip_boilerplate %}selected{% endif %}>{{ t.get("full_text_off") }}</option>
+        </select>
+        <div class="hint">{{ t.get("feed_boilerplate_hint") }}{% if strip_boilerplate %} {{ t.get("feed_boilerplate_found") }}: {{ boilerplate_count }}.{% endif %}</div>
+      </div>
     </div>
     <div class="form-row mt">
       <label class="check"><input type="checkbox" name="enabled" value="1" {% if f.enabled %}checked{% endif %}> {{ t.get("feed_active") }}</label>

@@ -150,6 +150,9 @@ pub(super) struct FeedForm {
     /// Edit form only: "" = global setting, "1" = on, "0" = off.
     #[serde(default)]
     full_text: Option<String>,
+    /// Edit form only: "1" = remove recurring blocks, "0" = keep them.
+    #[serde(default)]
+    strip_boilerplate: Option<String>,
     /// "1" = the URL is a known feed, skip discovery.
     #[serde(default)]
     direct: Option<String>,
@@ -269,6 +272,8 @@ pub(super) struct FeedEditPage {
     topic_id: Option<i64>,
     full_text: Option<i64>,
     global_full_text: bool,
+    strip_boilerplate: bool,
+    boilerplate_count: usize,
     topics: Vec<Topic>,
     articles: Vec<ArticleVm>,
 }
@@ -311,6 +316,8 @@ pub(super) async fn feed_edit(
         topic_id: feed.default_topic_id,
         full_text: feed.full_text,
         global_full_text: s.digest.settings().await?.full_text(),
+        strip_boilerplate: feed.strip_boilerplate,
+        boilerplate_count: db::feeds::boilerplate_count(&s.db, id).await?,
         topics: db::topics::list(&s.db).await?,
         articles,
     })
@@ -344,6 +351,21 @@ pub(super) async fn feed_update(
     if let Some(ft) = &f.full_text {
         db::feeds::set_full_text(&s.db, id, ft.trim().parse().ok()).await?;
         s.poller.wake();
+    }
+    if let Some(sb) = &f.strip_boilerplate {
+        let on = sb.trim() == "1";
+        db::feeds::set_strip_boilerplate(&s.db, id, on).await?;
+        let mut tx = db::begin_write(&s.db).await?;
+        if on {
+            // Clean the stored articles right away.
+            crate::boilerplate::refresh_feed(&mut tx, id).await?;
+        } else {
+            sqlx::query("UPDATE feeds SET boilerplate_hashes = NULL WHERE id = ?")
+                .bind(id)
+                .execute(&mut *tx)
+                .await?;
+        }
+        tx.commit().await?;
     }
     Ok(redirect_ok("/feeds", lang.t("feeds.feed_saved")))
 }

@@ -390,6 +390,9 @@ table.kv th { width: 11rem; text-transform: none; letter-spacing: 0; font-size: 
 .prose blockquote { margin: .5rem 0; padding-left: .9rem; border-left: 3px solid var(--border); color: var(--muted); }
 
 details > summary { cursor: pointer; font-weight: 600; }
+details.boilerplate { border-top: 1px solid var(--border); padding-top: .6rem; }
+details.boilerplate > summary { font-weight: 400; }
+details.boilerplate .prose { opacity: .75; margin-top: .5rem; }
 
 /* ---------- Consent ---------- */
 

@@ -16,6 +16,13 @@ pub struct NewArticle {
     /// Sanitised HTML body for reading (see `poller::parse`).
     pub content_html: Option<String>,
     pub image_url: Option<String>,
+    /// HTML the teaser was made from (not stored; lets the teaser be cleaned
+    /// like the content, see [`crate::boilerplate`]).
+    pub summary_html: Option<String>,
+    /// Fingerprints of the content's blocks (see [`crate::boilerplate`]).
+    pub block_hashes: Option<String>,
+    /// Blocks removed from the content as recurring boilerplate.
+    pub boilerplate_html: Option<String>,
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -44,8 +51,9 @@ pub async fn insert(
     let res = sqlx::query(
         "INSERT INTO articles (feed_id, dedup_key, guid, url, title, summary, author,
                                published_at, first_seen_at, status, acked_at, ack_reason,
-                               content_html, image_url, filtered_by, read_at)
-         VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+                               content_html, image_url, filtered_by, read_at,
+                               block_hashes, boilerplate_html)
+         VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
          ON CONFLICT(feed_id, dedup_key) DO NOTHING",
     )
     .bind(feed_id)
@@ -64,6 +72,8 @@ pub async fn insert(
     .bind(&a.image_url)
     .bind(filtered_by)
     .bind(filtered_by.map(|_| t))
+    .bind(&a.block_hashes)
+    .bind(&a.boilerplate_html)
     .execute(&mut *conn)
     .await?;
     Ok(res.rows_affected() > 0)
@@ -178,6 +188,18 @@ pub async fn content_html(db: &Db, id: i64) -> Result<Option<String>> {
             .fetch_optional(db)
             .await?
             .flatten(),
+    )
+}
+
+/// Blocks removed from an article as recurring boilerplate.
+pub async fn boilerplate_html(db: &Db, id: i64) -> Result<Option<String>> {
+    Ok(
+        sqlx::query_scalar("SELECT boilerplate_html FROM articles WHERE id = ?")
+            .bind(id)
+            .fetch_optional(db)
+            .await?
+            .flatten()
+            .filter(|h: &String| !h.trim().is_empty()),
     )
 }
 

@@ -202,15 +202,25 @@ impl FullText {
         // the search have something to work with.
         let new_summary =
             (summary.chars().count() < 80).then(|| truncate(&ex.text, MAX_SUMMARY_CHARS));
+        // The page may carry the same recurring boxes as the feed.
+        let recurring = crate::boilerplate::current(&self.db, feed_id).await?;
+        let stripped = crate::boilerplate::strip(&ex.html, &recurring);
+        let (html, removed) = match &stripped {
+            Some(s) => (&s.html, Some(&s.removed_html)),
+            None => (&ex.html, None),
+        };
         sqlx::query(
             "UPDATE articles SET content_html = ?1, fulltext_state = ?2, fulltext_at = ?3,
-                 summary = coalesce(?4, summary)
-             WHERE id = ?5",
+                 summary = coalesce(?4, summary),
+                 boilerplate_html = CASE WHEN ?5 IS NULL THEN boilerplate_html
+                                         ELSE coalesce(boilerplate_html, '') || ?5 END
+             WHERE id = ?6",
         )
-        .bind(&ex.html)
+        .bind(html)
         .bind(STATE_FULL)
         .bind(db::now())
         .bind(new_summary)
+        .bind(removed)
         .bind(article_id)
         .execute(&self.db)
         .await?;

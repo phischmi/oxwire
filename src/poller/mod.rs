@@ -18,6 +18,7 @@ use tokio_util::sync::CancellationToken;
 use tracing::{debug, info, warn};
 
 use crate::{
+    boilerplate,
     config::Config,
     db::{self, Db, articles::InitialStatus, feeds::Feed},
 };
@@ -67,6 +68,9 @@ impl Poller {
             let work = async {
                 if let Err(e) = self.poll_due().await {
                     warn!(error = ?e, "poll tick failed");
+                }
+                if let Err(e) = boilerplate::backfill(&self.db).await {
+                    warn!(error = ?e, "boilerplate backfill failed");
                 }
                 if let Err(e) = self.load_full_texts().await {
                     warn!(error = ?e, "full-text tick failed");
@@ -206,9 +210,54 @@ pub async fn store_entries(
     let cutoff = now - auto_ack_days * 86_400;
     let first_import = feed.last_success_at.is_none();
     let rules = db::filters::load(db).await?;
+    // Block fingerprints before taking the write lock (HTML parsing).
+    let hashes: Vec<Vec<boilerplate::Hash>> = entries
+        .iter()
+        .map(|a| {
+            a.content_html
+                .as_deref()
+                .map(boilerplate::block_hashes)
+                .unwrap_or_default()
+        })
+        .collect();
     let mut tx = db::begin_write(db).await?;
-    let mut new = 0;
+    // Only entries not stored yet are new evidence for recurring blocks.
+    let mut fresh = Vec::with_capacity(entries.len());
     for a in entries {
+        let known: bool = sqlx::query_scalar(
+            "SELECT EXISTS (SELECT 1 FROM articles WHERE feed_id = ? AND dedup_key = ?)",
+        )
+        .bind(feed.id)
+        .bind(&a.dedup_key)
+        .fetch_one(&mut *tx)
+        .await?;
+        fresh.push(!known);
+    }
+    let recurring = if feed.strip_boilerplate {
+        let incoming: Vec<_> = hashes
+            .iter()
+            .zip(&fresh)
+            .filter(|(_, f)| **f)
+            .map(|(h, _)| h.clone())
+            .collect();
+        boilerplate::detect(&mut tx, feed.id, &incoming).await?
+    } else {
+        Default::default()
+    };
+    let mut new = 0;
+    for ((a, h), _) in entries.iter().zip(&hashes).zip(&fresh).filter(|(_, f)| **f) {
+        let mut a = a.clone();
+        a.block_hashes = Some(boilerplate::join(h));
+        if let Some(c) = boilerplate::clean_entry(
+            a.content_html.as_deref(),
+            &a.summary,
+            a.summary_html.as_deref(),
+            &recurring,
+        ) {
+            a.content_html = c.content_html;
+            a.summary = c.summary;
+            a.boilerplate_html = c.boilerplate_html;
+        }
         let filtered = rules.verdict(&db::filters::Candidate {
             feed_id: feed.id,
             title: &a.title,
@@ -224,9 +273,13 @@ pub async fn store_entries(
             }),
             _ => InitialStatus::Open,
         };
-        if db::articles::insert(&mut tx, feed.id, a, status).await? {
+        if db::articles::insert(&mut tx, feed.id, &a, status).await? {
             new += 1;
         }
+    }
+    if feed.strip_boilerplate {
+        // Blocks recognised just now are also taken out of earlier articles.
+        boilerplate::apply_to_feed(&mut tx, feed.id, &recurring).await?;
     }
     tx.commit().await?;
     Ok(new)

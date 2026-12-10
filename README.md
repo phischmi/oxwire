@@ -26,7 +26,8 @@ in its web UI, as an Atom feed and as a feed in your reader app.
 - **Reliable batches:** articles are only marked done after the digest was stored; anything that arrives
   in between waits for the next run.
 - **Read it yourself:** a web UI with keyboard shortcuts, or any reader app that speaks the Google Reader
-  API (Capy Reader, Reeder, NetNewsWire, …). Full text for teaser-only feeds, keyword filters, feed
+  API (Capy Reader, Reeder, NetNewsWire, …). Full text for teaser-only feeds, keyword filters, automatic
+  removal of boxes a feed repeats in every entry (ads, "follow us" bars), feed
   discovery from a website address, OPML import/export. UI in English and German.
 
 <table>
