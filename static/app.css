@@ -73,6 +73,10 @@ html { -webkit-text-size-adjust: 100%; background: var(--bg); }
 
 body {
   margin: 0;
+  min-height: 100vh;
+  min-height: 100dvh;
+  display: flex;
+  flex-direction: column;
   font: 15px/1.55 system-ui, -apple-system, "Segoe UI", Roboto, "Helvetica Neue", Arial, sans-serif;
   background: var(--bg);
   color: var(--text);
@@ -153,6 +157,8 @@ nav.main a.active { background: var(--accent-soft); color: var(--accent); }
 .topbar-icon { width: 1em; height: 1em; fill: none; stroke: currentColor; stroke-width: 1.5; stroke-linecap: round; stroke-linejoin: round; }
 
 main {
+  flex: 1 0 auto;
+  width: 100%;
   max-width: 1100px;
   margin: 0 auto;
   padding: 1.5rem max(1rem, env(safe-area-inset-right)) 2.5rem max(1rem, env(safe-area-inset-left));
@@ -162,6 +168,8 @@ main {
   max-width: 1100px;
   margin: 0 auto;
   padding: 0 max(1rem, env(safe-area-inset-right)) calc(2rem + env(safe-area-inset-bottom)) max(1rem, env(safe-area-inset-left));
+  width: 100%;
+  text-align: center;
   font-size: .8rem;
   color: var(--muted);
 }
@@ -271,6 +279,18 @@ input[type=file] { font: inherit; color: var(--muted); }
 .form-grid { display: grid; gap: .9rem; grid-template-columns: repeat(auto-fit, minmax(240px, 1fr)); }
 /* Controls line up even when a label wraps onto two lines. */
 .form-grid.align-bottom { align-items: end; }
+.form-grid.cols-2 { grid-template-columns: repeat(auto-fit, minmax(min(100%, 320px), 1fr)); }
+@media (min-width: 720px) { .form-grid.cols-2 { grid-template-columns: 1fr 1fr; } }
+.form-options {
+  display: grid;
+  gap: .75rem;
+  margin: 1.1rem 0 .9rem;
+  padding-top: 1rem;
+  border-top: 1px solid var(--border);
+}
+.form-options .check { margin: 0; font-size: .95rem; }
+.check input[type=checkbox] { width: 1.05rem; height: 1.05rem; margin: 0; accent-color: var(--accent); flex: none; }
+.check-hint { margin-left: 1.5rem; max-width: 60ch; }
 .form-row { margin-bottom: .9rem; }
 .form-actions { display: flex; gap: .5rem; flex-wrap: wrap; align-items: center; margin-top: .4rem; }
 .check { display: flex; align-items: center; gap: .45rem; font-weight: 500; }

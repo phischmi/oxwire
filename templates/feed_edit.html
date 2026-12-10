@@ -8,7 +8,7 @@
 
 <div class="card">
   <form method="post" action="/feeds/{{ f.id }}">
-    <div class="form-grid">
+    <div class="form-grid cols-2">
       <div>
         <label for="url">{{ t.get("feed_url") }}</label>
         <input id="url" name="url" type="url" required value="{{ f.url }}">
@@ -36,17 +36,16 @@
         </select>
         <div class="hint">{{ t.get("feed_full_text_hint") }}</div>
       </div>
-      <div>
-        <label for="strip_boilerplate">{{ t.get("feed_boilerplate") }}</label>
-        <select id="strip_boilerplate" name="strip_boilerplate">
-          <option value="1" {% if strip_boilerplate %}selected{% endif %}>{{ t.get("full_text_on") }}</option>
-          <option value="0" {% if !strip_boilerplate %}selected{% endif %}>{{ t.get("full_text_off") }}</option>
-        </select>
-        <div class="hint">{{ t.get("feed_boilerplate_hint") }}{% if strip_boilerplate %} {{ t.get("feed_boilerplate_found") }}: {{ boilerplate_count }}.{% endif %}</div>
-      </div>
     </div>
-    <div class="form-row mt">
-      <label class="check"><input type="checkbox" name="enabled" value="1" {% if f.enabled %}checked{% endif %}> {{ t.get("feed_active") }}</label>
+    <div class="form-options">
+      <input type="hidden" name="options" value="1">
+      <div>
+        <label class="check"><input type="checkbox" name="strip_boilerplate" value="1" {% if strip_boilerplate %}checked{% endif %}> {{ t.get("feed_boilerplate") }}</label>
+        <div class="hint check-hint">{{ t.get("feed_boilerplate_hint") }}{% if strip_boilerplate %} {{ t.get("feed_boilerplate_found") }}: {{ boilerplate_count }}.{% endif %}</div>
+      </div>
+      <div>
+        <label class="check"><input type="checkbox" name="enabled" value="1" {% if f.enabled %}checked{% endif %}> {{ t.get("feed_active") }}</label>
+      </div>
     </div>
     <div class="form-actions">
       <button class="primary" type="submit">{{ t.get("save") }}</button>

@@ -150,9 +150,13 @@ pub(super) struct FeedForm {
     /// Edit form only: "" = global setting, "1" = on, "0" = off.
     #[serde(default)]
     full_text: Option<String>,
-    /// Edit form only: "1" = remove recurring blocks, "0" = keep them.
+    /// Edit form only: checkbox, present = remove recurring blocks.
     #[serde(default)]
     strip_boilerplate: Option<String>,
+    /// Edit form only: marks that the option checkboxes were part of the
+    /// form, so an unchecked (absent) checkbox means "off".
+    #[serde(default)]
+    options: Option<String>,
     /// "1" = the URL is a known feed, skip discovery.
     #[serde(default)]
     direct: Option<String>,
@@ -352,8 +356,8 @@ pub(super) async fn feed_update(
         db::feeds::set_full_text(&s.db, id, ft.trim().parse().ok()).await?;
         s.poller.wake();
     }
-    if let Some(sb) = &f.strip_boilerplate {
-        let on = sb.trim() == "1";
+    if f.options.is_some() {
+        let on = f.strip_boilerplate.is_some();
         db::feeds::set_strip_boilerplate(&s.db, id, on).await?;
         let mut tx = db::begin_write(&s.db).await?;
         if on {
