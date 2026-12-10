@@ -37,7 +37,7 @@
         <button id="theme-toggle" class="topbar-btn theme-toggle" type="button" title="{{ t.get("toggle_theme") }}" aria-label="{{ t.get("toggle_theme") }}"
                 data-label-system="{{ t.get("theme_system") }}" data-label-light="{{ t.get("theme_light") }}" data-label-dark="{{ t.get("theme_dark") }}"><svg class="icon-auto" viewBox="0 0 16 16" aria-hidden="true"><circle cx="8" cy="8" r="6.25" fill="none" stroke="currentColor" stroke-width="1.5"/><path d="M8 1.75a6.25 6.25 0 0 0 0 12.5z" fill="currentColor"/></svg></button>
         <a class="topbar-btn lang-toggle" href="/lang/{{ lang.other().code() }}" hreflang="{{ lang.other().code() }}"
-           title="{{ t.get("switch_lang") }}" aria-label="{{ t.get("switch_lang") }}"><svg class="topbar-icon" viewBox="0 0 16 16" aria-hidden="true"><circle cx="8" cy="8" r="6.25"/><path d="M1.75 8h12.5M8 1.75c-1.9 2-2.6 4-2.6 6.25S6.1 12.25 8 14.25M8 1.75c1.9 2 2.6 4 2.6 6.25S9.9 12.25 8 14.25"/></svg><span>{{ lang.other().label() }}</span></a>
+           title="{{ t.get("switch_lang") }}" aria-label="{{ t.get("switch_lang") }}"><svg class="topbar-icon" viewBox="0 0 16 16" aria-hidden="true"><circle cx="8" cy="8" r="6.25"/><path d="M1.75 8h12.5M8 1.75c-1.9 2-2.6 4-2.6 6.25S6.1 12.25 8 14.25M8 1.75c1.9 2 2.6 4 2.6 6.25S9.9 12.25 8 14.25"/></svg><span>{{ lang.label() }}</span></a>
         {% if !nav.is_empty() && crate::web::password_login() %}
         <form method="post" action="/logout" class="topbar-form">
           <button class="topbar-btn" type="submit" title="{{ t.get("logout") }}" aria-label="{{ t.get("logout") }}"><svg class="topbar-icon" viewBox="0 0 16 16" aria-hidden="true"><path d="M6.5 2.25H3.75a1 1 0 0 0-1 1v9.5a1 1 0 0 0 1 1H6.5M10.25 5 13.25 8l-3 3M13.25 8H6"/></svg></button>
