@@ -28,6 +28,8 @@ pub struct Feed {
     pub full_text: Option<i64>,
     /// "rss" for polled feeds, "digest" for oxwire's own digest feed.
     pub kind: String,
+    /// Remove recurring blocks (ads, "follow us" bars) from articles.
+    pub strip_boilerplate: bool,
 }
 
 impl Feed {
@@ -63,7 +65,7 @@ pub struct FeedOverview {
 macro_rules! cols {
     () => {
         "f.id, f.url, f.title, f.custom_title, f.site_url, f.default_topic_id, f.enabled, \
-     f.etag, f.last_modified, f.last_fetched_at, f.last_success_at, f.error_count, f.last_error, f.created_at, f.full_text, f.kind"
+     f.etag, f.last_modified, f.last_fetched_at, f.last_success_at, f.error_count, f.last_error, f.created_at, f.full_text, f.kind, f.strip_boilerplate"
     };
 }
 
@@ -199,6 +201,27 @@ pub async fn set_full_text(db: &Db, id: i64, value: Option<i64>) -> Result<()> {
         .execute(db)
         .await?;
     Ok(())
+}
+
+pub async fn set_strip_boilerplate(db: &Db, id: i64, on: bool) -> Result<()> {
+    sqlx::query("UPDATE feeds SET strip_boilerplate = ? WHERE id = ?")
+        .bind(on)
+        .bind(id)
+        .execute(db)
+        .await?;
+    Ok(())
+}
+
+/// Number of block fingerprints currently treated as recurring.
+pub async fn boilerplate_count(db: &Db, id: i64) -> Result<usize> {
+    let h: Option<String> = sqlx::query_scalar("SELECT boilerplate_hashes FROM feeds WHERE id = ?")
+        .bind(id)
+        .fetch_optional(db)
+        .await?
+        .flatten();
+    Ok(h.as_deref()
+        .map(|h| crate::boilerplate::split(h).count())
+        .unwrap_or(0))
 }
 
 pub async fn delete(db: &Db, id: i64) -> Result<()> {

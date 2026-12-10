@@ -220,6 +220,8 @@ fn convert_entry(e: &Entry, base_url: &str, now: i64) -> Option<NewArticle> {
         published_at,
         content_html,
         image_url,
+        summary_html: raw_summary.or(raw_content).map(str::to_string),
+        ..Default::default()
     })
 }
 

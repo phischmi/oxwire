@@ -2,6 +2,7 @@
 
 pub mod app;
 pub mod auth;
+pub mod boilerplate;
 pub mod config;
 pub mod db;
 pub mod digest;

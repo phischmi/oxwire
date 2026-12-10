@@ -22,6 +22,12 @@
   <div class="prose">
     {% if let Some(h) = content %}{{ h|safe }}{% else %}<p>{{ a.summary }}</p>{% endif %}
   </div>
+  {% if let Some(b) = boilerplate %}
+  <details class="boilerplate mt">
+    <summary class="small muted">{{ t.get("boilerplate_removed") }}</summary>
+    <div class="prose small">{{ b|safe }}</div>
+  </details>
+  {% endif %}
   <div class="form-actions mt">
     {% if let Some(u) = a.url %}<a class="btn primary" href="{{ u }}" target="_blank" rel="noopener noreferrer" data-kb="original">{{ t.get("open_original") }} ↗</a>{% endif %}
     {% if !full_article && !is_digest %}{% if a.url.is_some() %}

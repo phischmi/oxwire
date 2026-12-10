@@ -215,6 +215,8 @@ pub(super) struct ArticlePage {
     a: ArticleVm,
     author: Option<String>,
     content: Option<String>,
+    /// Blocks removed as recurring boilerplate.
+    boilerplate: Option<String>,
     full_article: bool,
     /// Entry of oxwire's own digest feed: no full text, no ack badge.
     is_digest: bool,
@@ -241,6 +243,7 @@ pub(super) async fn article_page(
         row.read_at = Some(db::now());
     }
     let content = db::articles::content_html(&s.db, id).await?;
+    let boilerplate = db::articles::boilerplate_html(&s.db, id).await?;
     let full_article =
         db::articles::fulltext_state(&s.db, id).await? == Some(crate::fulltext::STATE_FULL);
     let is_digest = db::feeds::get(&s.db, row.feed_id)
@@ -264,6 +267,7 @@ pub(super) async fn article_page(
         flash,
         author,
         content,
+        boilerplate,
         full_article,
         is_digest,
         show_hero,
