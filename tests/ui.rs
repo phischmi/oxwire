@@ -402,3 +402,30 @@ async fn reading_marks_read_and_toggles() {
     .await;
     assert_eq!(html.matches("class=\"article is-read\"").count(), 1);
 }
+
+/// The footer follows the UI language, every part of it. Keep in sync with
+/// `footer_follows_language` in easy-rustic.
+#[tokio::test]
+async fn footer_follows_language() {
+    let t = common::setup().await;
+    let app = app(&t).await;
+    for (lang, want, other) in [
+        ("de", "mit ❤️ und 🤖 programmiert", "coded with"),
+        ("en", "coded with ❤️ and 🤖", "programmiert"),
+    ] {
+        let resp = app
+            .clone()
+            .oneshot(
+                Request::get("/")
+                    .header(header::COOKIE, format!("oxwire_lang={lang}"))
+                    .body(Body::empty())
+                    .unwrap(),
+            )
+            .await
+            .unwrap();
+        let html = body(resp).await;
+        let footer = &html[html.find("<footer").expect("footer")..];
+        assert!(footer.contains(want), "{lang}: {footer}");
+        assert!(!footer.contains(other), "{lang}: {footer}");
+    }
+}
