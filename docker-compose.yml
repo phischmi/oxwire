@@ -17,7 +17,7 @@
 services:
   oxwire:
     # Release image from GitHub Container Registry.
-    # :latest = newest release, :X.Y.Z = a fixed release, :main = current main branch.
+    # :latest = newest release, :X.Y.Z = a fixed release.
     image: ghcr.io/phischmi/oxwire:latest
     # To build it yourself instead:
     #   image: oxwire:latest

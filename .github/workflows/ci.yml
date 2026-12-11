@@ -1,8 +1,9 @@
-# Tests on every push and pull request; container image to GHCR:
-#   push to main     -> ghcr.io/<owner>/<repo>:main and :sha-<short>
-#   push to claude/* -> :dev (amd64 only, for trying changes live)
-#   tag vX.Y.Z       -> :X.Y.Z, :X.Y and :latest
-#   pull request     -> image is built but not pushed
+# Tests on every pull request and on main. Container images go to GHCR:
+#   pull request         -> image is built (amd64) but not pushed
+#   "Run workflow"       -> :dev from the chosen branch (amd64, for trying it live)
+#   version bump on main -> release: :X.Y.Z, :X.Y and :latest (amd64 + arm64),
+#                           then tag vX.Y.Z and a GitHub release
+# A release is a merged PR that raises `version` in Cargo.toml.
 #
 # Shared with the sibling repository (see CLAUDE.md): everything outside the
 # "project-specific" blocks must be identical in both, the sync job checks it.
@@ -10,8 +11,7 @@ name: CI
 
 on:
   push:
-    branches: [main, "claude/**"]
-    tags: ["v*.*.*"]
+    branches: [main]
   pull_request:
   workflow_dispatch:
 
@@ -20,10 +20,10 @@ permissions:
 
 concurrency:
   group: ci-${{ github.ref }}
-  cancel-in-progress: ${{ github.event_name == 'pull_request' || startsWith(github.ref, 'refs/heads/claude/') }}
+  cancel-in-progress: true
 
 env:
-  DEV: ${{ startsWith(github.ref, 'refs/heads/claude/') }}
+  DEV: ${{ github.event_name == 'workflow_dispatch' }}
   # >>> project-specific
   SIBLING: phischmi/easy-rustic
   # <<< project-specific
@@ -57,22 +57,35 @@ jobs:
       - uses: actions/checkout@v7
       - run: .github/sync-check.sh "$SIBLING" "${GITHUB_HEAD_REF:-$GITHUB_REF_NAME}"
 
-  image:
-    needs: test
+  # On main: a version in Cargo.toml that has no tag yet is a release.
+  version:
+    if: github.event_name == 'push'
     runs-on: ubuntu-latest
-    permissions:
-      contents: read
-      packages: write
+    outputs:
+      tag: ${{ steps.v.outputs.tag }}
     steps:
       - uses: actions/checkout@v7
-
-      - name: Tag matches the version in Cargo.toml
-        if: startsWith(github.ref, 'refs/tags/v')
+      - id: v
         run: |
-          v=$(sed -n 's/^version = "\(.*\)"/\1/p' Cargo.toml | head -n1)
-          if [ "v$v" != "$GITHUB_REF_NAME" ]; then
-            echo "::error::Tag $GITHUB_REF_NAME does not match Cargo.toml ($v)"; exit 1
+          tag="v$(sed -n 's/^version = "\(.*\)"/\1/p' Cargo.toml | head -n1)"
+          if git ls-remote --exit-code --tags origin "refs/tags/$tag" >/dev/null; then
+            echo "$tag is already released"
+          else
+            echo "Releasing $tag"; echo "tag=$tag" >> "$GITHUB_OUTPUT"
           fi
+
+  image:
+    needs: [test, version]
+    if: ${{ !cancelled() && needs.test.result == 'success' && (github.event_name != 'push' || needs.version.outputs.tag != '') }}
+    runs-on: ubuntu-latest
+    permissions:
+      contents: write
+      packages: write
+    env:
+      TAG: ${{ needs.version.outputs.tag }}
+      RELEASE: ${{ needs.version.outputs.tag != '' }}
+    steps:
+      - uses: actions/checkout@v7
 
       - uses: docker/setup-buildx-action@v4
 
@@ -82,12 +95,10 @@ jobs:
           images: ghcr.io/${{ github.repository }}
           flavor: latest=false
           tags: |
-            type=semver,pattern={{version}}
-            type=semver,pattern={{major}}.{{minor}}
-            type=raw,value=latest,enable=${{ startsWith(github.ref, 'refs/tags/v') && !contains(github.ref, '-') }}
-            type=ref,event=branch,enable=${{ env.DEV != 'true' }}
+            type=semver,pattern={{version}},value=${{ env.TAG }},enable=${{ env.RELEASE == 'true' }}
+            type=semver,pattern={{major}}.{{minor}},value=${{ env.TAG }},enable=${{ env.RELEASE == 'true' }}
+            type=raw,value=latest,enable=${{ env.RELEASE == 'true' && !contains(env.TAG, '-') }}
             type=raw,value=dev,enable=${{ env.DEV == 'true' }}
-            type=sha,format=short,enable=${{ github.ref == 'refs/heads/main' }}
             type=ref,event=pr
 
       - if: github.event_name != 'pull_request'
@@ -97,17 +108,25 @@ jobs:
           username: ${{ github.actor }}
           password: ${{ secrets.GITHUB_TOKEN }}
 
-      # amd64 and arm64, both cross-compiled on the amd64 runner without QEMU
-      # (see Dockerfile). :dev is amd64 only and keeps its own build cache, so
-      # it does not evict the multi-arch cache of main and releases.
+      # Releases are amd64 and arm64, both cross-compiled on the amd64 runner
+      # without QEMU (see Dockerfile). Pull requests and :dev build amd64 only
+      # and keep their own cache, so they do not evict the release cache.
       - uses: docker/build-push-action@v7
         with:
           context: .
-          platforms: ${{ env.DEV == 'true' && 'linux/amd64' || 'linux/amd64,linux/arm64' }}
+          platforms: ${{ env.RELEASE == 'true' && 'linux/amd64,linux/arm64' || 'linux/amd64' }}
           push: ${{ github.event_name != 'pull_request' }}
           tags: ${{ steps.meta.outputs.tags }}
           labels: ${{ steps.meta.outputs.labels }}
-          cache-from: type=gha,scope=${{ env.DEV == 'true' && 'dev' || 'buildkit' }}
-          cache-to: type=gha,mode=max,scope=${{ env.DEV == 'true' && 'dev' || 'buildkit' }}
+          cache-from: type=gha,scope=${{ env.RELEASE == 'true' && 'buildkit' || 'dev' }}
+          cache-to: type=gha,mode=max,scope=${{ env.RELEASE == 'true' && 'buildkit' || 'dev' }}
           provenance: mode=max
           sbom: true
+
+      # Only after the image is pushed, so a failed build leaves no tag. A tag
+      # created with GITHUB_TOKEN starts no further workflow run.
+      - name: Tag and GitHub release
+        if: env.RELEASE == 'true'
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: gh release create "$TAG" --target "$GITHUB_SHA" --title "$TAG" --generate-notes
