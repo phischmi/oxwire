@@ -95,7 +95,7 @@ async fn rule_filters_existing_and_new_articles() {
     .await;
     assert_eq!(r.status(), StatusCode::SEE_OTHER);
     let loc = r.headers()[header::LOCATION].to_str().unwrap().to_string();
-    assert!(loc.contains("1+vorhandene"), "{loc}");
+    assert!(loc.contains("1+existing+article"), "{loc}");
     assert!(
         loc.starts_with("/feeds?ok=") && loc.ends_with("#filters"),
         "{loc}"
@@ -138,7 +138,7 @@ async fn rule_filters_existing_and_new_articles() {
     assert!(page.contains("anzeige, gewinnspiel"));
     assert!(page.contains("<td class=\"num\">2</td>"), "hit counter");
     let page = get_page(&t, "/articles?view=all&status=acked").await;
-    assert!(page.contains("gefiltert"));
+    assert!(page.contains("filtered"));
 
     // Deleting the rule keeps the articles read.
     let r = post(&t, &format!("/filters/{rule}/delete"), "").await;

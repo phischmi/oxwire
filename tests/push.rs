@@ -74,7 +74,7 @@ async fn a_device_subscribes_and_unsubscribes() {
         html.contains("id=\"push-box\" data-key=\"B"),
         "public key for the browser"
     );
-    assert!(html.contains("Noch kein Gerät."));
+    assert!(html.contains("No device yet."));
 
     // Refused: unknown push service, broken keys.
     for (ep, p, a) in [

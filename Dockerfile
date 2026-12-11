@@ -6,8 +6,8 @@
 #
 #   docker buildx build --platform linux/amd64 -t <name>:latest --load .
 #
-# Shared with the sibling repository (see CLAUDE.md): everything outside the
-# "project-specific" blocks must be identical in both, the sync job checks it.
+# Shared with the sibling repository (see CLAUDE.md): keep everything outside
+# the "project-specific" blocks identical in both.
 
 ARG RUST_VERSION=1.100
 # >>> project-specific

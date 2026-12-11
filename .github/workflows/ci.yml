@@ -3,10 +3,11 @@
 #   "Run workflow"       -> :dev from the chosen branch (amd64, for trying it live)
 #   version bump on main -> release: :X.Y.Z, :X.Y and :latest (amd64 + arm64),
 #                           then tag vX.Y.Z and a GitHub release
-# A release is a merged PR that raises `version` in Cargo.toml.
+# A release is a merged PR that raises `version` in Cargo.toml and adds its
+# "## X.Y.Z" section to CHANGELOG.md, which becomes the release notes.
 #
-# Shared with the sibling repository (see CLAUDE.md): everything outside the
-# "project-specific" blocks must be identical in both, the sync job checks it.
+# Shared with the sibling repository (see CLAUDE.md): keep everything outside
+# the "project-specific" blocks identical in both.
 name: CI
 
 on:
@@ -25,7 +26,6 @@ concurrency:
 env:
   DEV: ${{ github.event_name == 'workflow_dispatch' }}
   # >>> project-specific
-  SIBLING: phischmi/easy-rustic
   # <<< project-specific
 
 jobs:
@@ -48,18 +48,9 @@ jobs:
         # (none)
         # <<< project-specific
 
-  # Shared files must match the sibling repository: on a branch the sibling's
-  # branch of the same name if there is one, else its main. Does not block the
-  # image; a red sync job means "make the same change over there".
-  sync:
-    runs-on: ubuntu-latest
-    steps:
-      - uses: actions/checkout@v7
-      - run: .github/sync-check.sh "$SIBLING" "${GITHUB_HEAD_REF:-$GITHUB_REF_NAME}"
-
-  # On main: a version in Cargo.toml that has no tag yet is a release.
+  # On main: a version in Cargo.toml that has no tag yet is a release. In a
+  # pull request: a new version needs its CHANGELOG.md section.
   version:
-    if: github.event_name == 'push'
     runs-on: ubuntu-latest
     outputs:
       tag: ${{ steps.v.outputs.tag }}
@@ -69,14 +60,18 @@ jobs:
         run: |
           tag="v$(sed -n 's/^version = "\(.*\)"/\1/p' Cargo.toml | head -n1)"
           if git ls-remote --exit-code --tags origin "refs/tags/$tag" >/dev/null; then
-            echo "$tag is already released"
-          else
+            echo "$tag is already released"; exit 0
+          fi
+          if ! grep -q "^## ${tag#v}\b" CHANGELOG.md; then
+            echo "::error file=CHANGELOG.md::No section \"## ${tag#v}\" for the new version"; exit 1
+          fi
+          if [ "$GITHUB_EVENT_NAME" = push ]; then
             echo "Releasing $tag"; echo "tag=$tag" >> "$GITHUB_OUTPUT"
           fi
 
   image:
     needs: [test, version]
-    if: ${{ !cancelled() && needs.test.result == 'success' && (github.event_name != 'push' || needs.version.outputs.tag != '') }}
+    if: ${{ !cancelled() && needs.test.result == 'success' && needs.version.result == 'success' && (github.event_name != 'push' || needs.version.outputs.tag != '') }}
     runs-on: ubuntu-latest
     permissions:
       contents: write
@@ -129,4 +124,6 @@ jobs:
         if: env.RELEASE == 'true'
         env:
           GH_TOKEN: ${{ github.token }}
-        run: gh release create "$TAG" --target "$GITHUB_SHA" --title "$TAG" --generate-notes
+        run: |
+          awk -v v="${TAG#v}" '/^## /{p = ($2 == v)} p' CHANGELOG.md | tail -n +2 > notes.md
+          gh release create "$TAG" --target "$GITHUB_SHA" --title "$TAG" --notes-file notes.md

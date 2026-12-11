@@ -16,8 +16,8 @@ pub const COOKIE: &str = "oxwire_lang";
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Default)]
 pub enum Lang {
-    #[default]
     De,
+    #[default]
     En,
 }
 
@@ -89,7 +89,7 @@ impl Lang {
         Tr(self)
     }
 
-    /// Cookie first, then the browser's preference, else German.
+    /// Cookie first, then the browser's preference, else English.
     pub fn from_headers(h: &HeaderMap) -> Lang {
         let cookie = h
             .get_all(header::COOKIE)
