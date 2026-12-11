@@ -191,7 +191,7 @@ async fn the_settings_list_and_delete_feedback() {
     let app = app(&t).await;
     let settings = || Request::get("/settings").body(Body::empty()).unwrap();
     let html = body(app.clone().oneshot(settings()).await.unwrap()).await;
-    assert!(html.contains("Noch kein Feedback"));
+    assert!(html.contains("No feedback yet"));
 
     let id = published(&t).await;
     app.clone()
@@ -201,7 +201,7 @@ async fn the_settings_list_and_delete_feedback() {
     let html = body(app.clone().oneshot(settings()).await.unwrap()).await;
     assert!(html.contains("Haushalt beschlossen"));
     assert!(html.contains(&format!("/digests/{id}#story-0-0")));
-    assert!(html.contains("Mehr davon"));
+    assert!(html.contains("More like this"));
 
     let fb = db::feedback::list(&t.db, 1).await.unwrap().remove(0).id;
     let resp = app

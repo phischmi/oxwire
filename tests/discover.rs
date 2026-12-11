@@ -108,10 +108,7 @@ async fn website_address_finds_feed() {
     let r = post(&t, format!("url={}", enc(&format!("{a}/")))).await;
     assert_eq!(r.status(), StatusCode::SEE_OTHER);
     let msg = location(&r);
-    assert!(
-        msg.starts_with("ok=Feed") && msg.contains("gefunden"),
-        "{msg}"
-    );
+    assert!(msg.starts_with("ok=Found and added feed"), "{msg}");
     assert_eq!(feed_urls(&t).await, [format!("{a}/blog/rss.xml")]);
     let n: i64 = sqlx::query_scalar("SELECT count(*) FROM articles")
         .fetch_one(&t.db)
@@ -121,9 +118,9 @@ async fn website_address_finds_feed() {
 
     // Same feed again, via website or directly.
     let r = post(&t, format!("url={}", enc(&format!("{a}/")))).await;
-    assert!(location(&r).contains("bereits vorhanden"));
+    assert!(location(&r).contains("already"));
     let r = post(&t, format!("url={}", enc(&format!("{a}/blog/rss.xml")))).await;
-    assert!(location(&r).contains("bereits vorhanden"));
+    assert!(location(&r).contains("already"));
 
     // Several feeds: the user chooses.
     let r = post(&t, format!("url={}&topic_id=", enc(&format!("{a}/multi")))).await;
@@ -141,11 +138,7 @@ async fn website_address_finds_feed() {
 
     // Links to dead feeds are skipped; one working feed is added directly.
     let r = post(&t, format!("url={}", enc(&format!("{a}/broken")))).await;
-    assert!(
-        location(&r).contains("bereits vorhanden"),
-        "{}",
-        location(&r)
-    );
+    assert!(location(&r).contains("already"), "{}", location(&r));
 
     // Chosen from the list: added as given.
     let r = post(
@@ -166,11 +159,7 @@ async fn page_without_feed_is_refused() {
     ))
     .await;
     let r = post(&t, format!("url={}", enc(&format!("{b}/")))).await;
-    assert!(
-        location(&r).contains("kein Feed gefunden"),
-        "{}",
-        location(&r)
-    );
+    assert!(location(&r).contains("No feed found"), "{}", location(&r));
     assert!(feed_urls(&t).await.is_empty());
 
     let r = post(&t, "url=kein+feed".into()).await;

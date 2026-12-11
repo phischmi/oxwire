@@ -1,5 +1,11 @@
 # Changelog
 
+## 0.7.3
+
+- The web UI falls back to English when neither a cookie nor the browser asks for a supported language
+  (before: German).
+- New `CHANGELOG.md`; GitHub release notes are taken from it.
+
 ## 0.7.2
 
 - The footer follows the selected language completely ("mit ❤️ und 🤖 programmiert" / "coded with ❤️ and

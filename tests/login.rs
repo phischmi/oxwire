@@ -94,7 +94,7 @@ async fn fresh_instance_needs_setup_code() {
     assert_eq!(location(&r), "/setup");
     let r = get(&s, "/setup", None).await;
     assert_eq!(r.status(), StatusCode::OK);
-    assert!(body(r).await.contains("Einrichtungscode"));
+    assert!(body(r).await.contains("setup code"));
 
     let code = s.login.setup_code(&s.cfg.base());
     let r = post(
