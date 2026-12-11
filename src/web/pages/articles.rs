@@ -24,7 +24,7 @@ pub(super) struct ArticleQuery {
 #[derive(Template)]
 #[template(path = "articles.html")]
 pub(super) struct ArticlesPage {
-    t: Tr,
+    t: &'static Tr,
     lang: Lang,
     title: String,
     nav: &'static str,
@@ -176,7 +176,7 @@ pub(super) async fn articles_page(
     let heading = feed
         .and_then(|id| feeds.iter().find(|f| f.0 == id).map(|f| f.1.clone()))
         .or_else(|| topic.and_then(|id| topics.iter().find(|t| t.0 == id).map(|t| t.1.clone())))
-        .unwrap_or_else(|| lang.t("articles.articles").into());
+        .unwrap_or_else(|| lang.tr().articles_articles.into());
     let unread = db::articles::count_unread(&s.db).await?;
     let pending = s.digest.count_pending().await?;
     render(&ArticlesPage {
@@ -186,10 +186,7 @@ pub(super) async fn articles_page(
         nav: "articles",
         flash: aq.flash,
         heading,
-        counts_line: lang.tf(
-            "articles.counts",
-            &[("unread", &unread), ("pending", &pending)],
-        ),
+        counts_line: (lang.tr().articles_counts)(&unread, &pending),
         filters_active: feed.is_some() || topic.is_some() || !status.is_empty() || !q.is_empty(),
         view,
         status,
@@ -207,7 +204,7 @@ pub(super) async fn articles_page(
 #[derive(Template)]
 #[template(path = "article.html")]
 pub(super) struct ArticlePage {
-    t: Tr,
+    t: &'static Tr,
     lang: Lang,
     title: String,
     nav: &'static str,
@@ -292,12 +289,12 @@ pub(super) async fn article_fulltext(
     let back = format!("/articles/{id}");
     Ok(match s.poller.fulltext.process(id, true).await? {
         crate::fulltext::Outcome::Replaced => {
-            redirect_ok(&back, lang.t("articles.full_article_loaded"))
+            redirect_ok(&back, lang.tr().articles_full_article_loaded)
         }
-        crate::fulltext::Outcome::Kept => redirect_err(&back, lang.t("articles.fulltext_kept")),
+        crate::fulltext::Outcome::Kept => redirect_err(&back, lang.tr().articles_fulltext_kept),
         crate::fulltext::Outcome::Failed(e) => redirect_err(
             &back,
-            &format!("{}: {e}", lang.t("articles.could_not_load_article")),
+            &format!("{}: {e}", lang.tr().articles_could_not_load_article),
         ),
     })
 }
@@ -380,6 +377,6 @@ pub(super) async fn articles_mark_all_read(
         .join("&");
     Ok(redirect_ok(
         &back,
-        &lang.plural("articles.marked_read", n as i64),
+        &(lang.tr().articles_marked_read)(n as i64),
     ))
 }

@@ -24,6 +24,10 @@ repository and open both PRs together.**
   changelog name a UI label, they use the English one.
 - UI languages: English and German. Every visible text comes from the
   translations, nothing is hardcoded in one language.
+- Translations: one complete `Tr` table per language (`en.rs`, `de.rs` next
+  to `tr.rs`), so a missing text is a compile error. Plain texts are
+  `&'static str`, texts with numbers or names are functions. A new language
+  is a copy of `en.rs` plus a variant in `Lang`.
 - Branches: only `main`; work happens on short-lived branches with a PR.
 - Images: no image per push. A PR builds an amd64 image without pushing it.
   `:dev` only via "Run workflow" (Actions → CI) on a branch, for trying it live.

@@ -1,43 +1,43 @@
 {% extends "base.html" %}
 {% block content %}
 <div class="page-head">
-  <h1>{{ t.get("nav_feeds") }}</h1>
-  <a class="btn" href="/feeds/export.opml">{{ t.get("export_opml") }}</a>
+  <h1>{{ t.nav_feeds }}</h1>
+  <a class="btn" href="/feeds/export.opml">{{ t.export_opml }}</a>
 </div>
 {% include "_flash.html" %}
 
 <div class="card">
-  <h2>{{ t.get("add_feed") }}</h2>
+  <h2>{{ t.add_feed }}</h2>
   <form method="post" action="/feeds">
     <div class="form-grid">
       <div>
-        <label for="url">{{ t.get("feed_url") }}</label>
+        <label for="url">{{ t.feed_url }}</label>
         <input id="url" name="url" type="text" inputmode="url" autocapitalize="off" spellcheck="false" required placeholder="example.com">
-        <div class="hint">{{ t.get("feed_url_hint") }}</div>
+        <div class="hint">{{ t.feed_url_hint }}</div>
       </div>
       <div>
-        <label for="custom_title">{{ t.get("name") }} <span class="hint">({{ t.get("optional") }})</span></label>
-        <input id="custom_title" name="custom_title" type="text" placeholder="{{ t.get("from_feed") }}">
+        <label for="custom_title">{{ t.name }} <span class="hint">({{ t.optional }})</span></label>
+        <input id="custom_title" name="custom_title" type="text" placeholder="{{ t.from_feed }}">
       </div>
       <div>
-        <label for="topic_id">{{ t.get("default_topic") }} <span class="hint">({{ t.get("default_topic_hint_short") }})</span></label>
+        <label for="topic_id">{{ t.default_topic }} <span class="hint">({{ t.default_topic_hint_short }})</span></label>
         <select id="topic_id" name="topic_id">
-          <option value="">{{ t.get("none_option") }}</option>
+          <option value="">{{ t.none_option }}</option>
           {% for tp in topics %}<option value="{{ tp.id }}">{{ tp.name }}</option>{% endfor %}
         </select>
       </div>
     </div>
-    <div class="form-actions"><button class="primary" type="submit">{{ t.get("add_and_fetch") }}</button></div>
+    <div class="form-actions"><button class="primary" type="submit">{{ t.add_and_fetch }}</button></div>
   </form>
 </div>
 
 <div class="card">
   {% if feeds.is_empty() %}
-    <p class="muted">{{ t.get("no_feeds") }}</p>
+    <p class="muted">{{ t.no_feeds }}</p>
   {% else %}
   <div class="table-wrap">
     <table>
-      <thead><tr><th>{{ t.get("feed") }}</th><th class="hide-sm">{{ t.get("default_topic") }}</th><th>{{ t.get("status") }}</th><th class="hide-sm">{{ t.get("unread_total") }}</th><th></th></tr></thead>
+      <thead><tr><th>{{ t.feed }}</th><th class="hide-sm">{{ t.default_topic }}</th><th>{{ t.status }}</th><th class="hide-sm">{{ t.unread_total }}</th><th></th></tr></thead>
       <tbody>
         {% for f in feeds %}{% include "feed_row.html" %}{% endfor %}
       </tbody>
@@ -47,23 +47,23 @@
 </div>
 
 <div class="card" id="filters">
-  <h2>{{ t.get("filters_title") }}</h2>
-  <p class="small">{{ t.get("filters_intro") }}</p>
+  <h2>{{ t.filters_title }}</h2>
+  <p class="small">{{ t.filters_intro }}</p>
   {% if filters.is_empty() %}
-    <p class="muted">{{ t.get("no_filters") }}</p>
+    <p class="muted">{{ t.no_filters }}</p>
   {% else %}
   <div class="table-wrap">
     <table>
-      <thead><tr><th>{{ t.get("filter_scope") }}</th><th>{{ t.get("filter_terms") }}</th><th class="num">{{ t.get("filter_hits") }}</th><th></th></tr></thead>
+      <thead><tr><th>{{ t.filter_scope }}</th><th>{{ t.filter_terms }}</th><th class="num">{{ t.filter_hits }}</th><th></th></tr></thead>
       <tbody>
       {% for r in filters %}
       <tr>
         <td class="small">{{ r.scope }}</td>
-        <td><span class="badge{% if r.keep %} ok{% endif %}">{{ r.mode }}</span> <span class="muted small">{{ r.field }} {{ t.get("filter_contains") }}</span> <strong class="break">{{ r.terms }}</strong></td>
+        <td><span class="badge{% if r.keep %} ok{% endif %}">{{ r.mode }}</span> <span class="muted small">{{ r.field }} {{ t.filter_contains }}</span> <strong class="break">{{ r.terms }}</strong></td>
         <td class="num">{{ r.hits }}</td>
         <td class="actions">
           <form method="post" action="/filters/{{ r.id }}/delete" hx-post="/filters/{{ r.id }}/delete" hx-confirm="{{ r.delete_confirm }}" hx-target="body">
-            <button class="sm danger" type="submit">{{ t.get("delete") }}</button>
+            <button class="sm danger" type="submit">{{ t.delete }}</button>
           </form>
         </td>
       </tr>
@@ -75,52 +75,52 @@
   <form method="post" action="/filters" class="mt">
     <div class="form-grid align-bottom">
       <div>
-        <label for="filter-mode">{{ t.get("filter_rule") }}</label>
+        <label for="filter-mode">{{ t.filter_rule }}</label>
         <select id="filter-mode" name="mode">
-          <option value="block">{{ t.get("filter_block") }} …</option>
-          <option value="keep">{{ t.get("filter_keep") }} …</option>
+          <option value="block">{{ t.filter_block }} …</option>
+          <option value="keep">{{ t.filter_keep }} …</option>
         </select>
       </div>
       <div>
-        <label for="filter-field">… {{ t.get("filter_contains") }}</label>
+        <label for="filter-field">… {{ t.filter_contains }}</label>
         <select id="filter-field" name="field">
-          <option value="text">{{ t.get("filter_field_text") }}</option>
-          <option value="title">{{ t.get("filter_field_title") }}</option>
-          <option value="url">{{ t.get("filter_field_url") }}</option>
+          <option value="text">{{ t.filter_field_text }}</option>
+          <option value="title">{{ t.filter_field_title }}</option>
+          <option value="url">{{ t.filter_field_url }}</option>
         </select>
       </div>
       <div>
-        <label for="filter-terms">{{ t.get("filter_terms") }}</label>
-        <input id="filter-terms" name="terms" type="text" required maxlength="1000" placeholder="{{ t.get("filter_terms_placeholder") }}">
+        <label for="filter-terms">{{ t.filter_terms }}</label>
+        <input id="filter-terms" name="terms" type="text" required maxlength="1000" placeholder="{{ t.filter_terms_placeholder }}">
       </div>
       <div>
-        <label for="filter-feed">{{ t.get("filter_scope") }}</label>
+        <label for="filter-feed">{{ t.filter_scope }}</label>
         <select id="filter-feed" name="feed_id">
-          <option value="">{{ t.get("filter_all_feeds") }}</option>
+          <option value="">{{ t.filter_all_feeds }}</option>
           {% for f in feeds %}<option value="{{ f.id }}">{{ f.name }}</option>{% endfor %}
         </select>
       </div>
     </div>
-    <label class="check mt"><input type="checkbox" name="apply" value="1" checked> {{ t.get("filter_apply_existing") }}</label>
-    <p class="hint">{{ t.get("filter_keep_hint") }}</p>
-    <div class="form-actions"><button class="primary" type="submit">{{ t.get("add_filter") }}</button></div>
+    <label class="check mt"><input type="checkbox" name="apply" value="1" checked> {{ t.filter_apply_existing }}</label>
+    <p class="hint">{{ t.filter_keep_hint }}</p>
+    <div class="form-actions"><button class="primary" type="submit">{{ t.add_filter }}</button></div>
   </form>
 </div>
 
 <div class="card">
-  <h2>{{ t.get("import_opml") }}</h2>
+  <h2>{{ t.import_opml }}</h2>
   <form method="post" action="/feeds/import" enctype="multipart/form-data">
     <div class="form-row">
-      <label for="file">{{ t.get("opml_file") }}</label>
+      <label for="file">{{ t.opml_file }}</label>
       <input id="file" name="file" type="file" accept=".opml,.xml,text/xml,text/x-opml,application/xml">
     </div>
     <details class="form-row">
-      <summary>{{ t.get("or_paste_opml") }}</summary>
+      <summary>{{ t.or_paste_opml }}</summary>
       <textarea name="text" placeholder="&lt;opml&gt;…&lt;/opml&gt;"></textarea>
     </details>
-    <label class="check"><input type="checkbox" name="create_topics" value="1"> {{ t.get("create_topics_from_folders") }}</label>
-    <p class="hint">{{ t.get("opml_import_hint") }}</p>
-    <div class="form-actions"><button type="submit">{{ t.get("import") }}</button></div>
+    <label class="check"><input type="checkbox" name="create_topics" value="1"> {{ t.create_topics_from_folders }}</label>
+    <p class="hint">{{ t.opml_import_hint }}</p>
+    <div class="form-actions"><button type="submit">{{ t.import }}</button></div>
   </form>
 </div>
 {% endblock %}

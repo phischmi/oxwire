@@ -236,11 +236,11 @@ cargo test
 OXWIRE_DATA_DIR=./data OXWIRE_LOG_FORMAT=pretty OXWIRE_UI_AUTH=proxy cargo run   # http://localhost:8080
 ```
 
-UI texts (German and English) live in `locales/de.yml` and `locales/en.yml` and are compiled in with
-[rust-i18n](https://github.com/longbridge/rust-i18n). Rust code uses `lang.t("key")`, `lang.tf("key",
-&[("name", &value)])` for `%{name}` placeholders and `lang.plural("key", n)` for `key.one` / `key.other`;
-templates use `{{ t.get("key") }}`. `cargo test` fails if a key is missing in a language, unused, or has
-different placeholders.
+UI texts live in `src/web/i18n/en.rs` and `de.rs`, one complete table (`Tr`) per language. Plain texts are
+strings; texts with numbers or names are small functions, so each language handles plurals and word order its
+own way. Rust code uses `lang.tr().key` or `(lang.tr().key)(&value)`, templates `{{ t.key }}`. A missing
+text is a compile error. To add a language, copy `en.rs`, translate it and add a variant to `Lang` in
+`src/web/i18n/mod.rs`.
 
 CI runs `cargo fmt --check`, `cargo clippy -D warnings` and `cargo test` on every pull request and on main. A
 merged version bump in `Cargo.toml` releases the container image (`:X.Y.Z`, `:X.Y`, `:latest`). Technical details

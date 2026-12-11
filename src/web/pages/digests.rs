@@ -18,7 +18,7 @@ pub(super) struct DigestVm {
 #[derive(Template)]
 #[template(path = "digests.html")]
 pub(super) struct DigestsPage {
-    t: Tr,
+    t: &'static Tr,
     lang: Lang,
     title: String,
     nav: &'static str,
@@ -69,7 +69,7 @@ pub(super) async fn digests_page(
     render(&DigestsPage {
         t: lang.tr(),
         lang,
-        title: lang.t("digest_archive").into(),
+        title: lang.tr().digest_archive.into(),
         nav: "digests",
         flash: pq.flash,
         digests,
@@ -82,7 +82,7 @@ pub(super) async fn digests_page(
 #[derive(Template)]
 #[template(path = "digest.html")]
 pub(super) struct DigestPage {
-    t: Tr,
+    t: &'static Tr,
     lang: Lang,
     title: String,
     nav: &'static str,
@@ -114,7 +114,7 @@ impl DigestPage {
 #[derive(Template)]
 #[template(path = "_feedback.html")]
 pub(super) struct FeedbackFrag {
-    t: Tr,
+    t: &'static Tr,
     digest_id: i64,
     s: i64,
     i: i64,
@@ -228,7 +228,7 @@ pub(super) async fn digest_delete(
     Path(id): Path<i64>,
 ) -> AppResult<Response> {
     db::digests::delete(&s.db, id).await?;
-    Ok(redirect_ok("/digests", lang.t("digests.digest_deleted")))
+    Ok(redirect_ok("/digests", lang.tr().digests_digest_deleted))
 }
 
 // ---------------------------------------------------------------------------

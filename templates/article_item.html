@@ -1,22 +1,22 @@
 <li id="article-{{ a.id }}" class="article {% if a.read %}is-read{% else %}is-unread{% endif %}">
   <div class="article-body">
     <div class="article-title"><a href="/articles/{{ a.id }}" data-kb="open">{{ a.title }}</a>
-      {% if a.status == "open" %}<span class="badge accent" title="{{ t.get("badge_open_hint") }}">{{ t.get("badge_open") }}</span>{% else if !a.reason.is_empty() %}<span class="badge" title="{{ t.get("badge_acked_hint") }}">{{ a.reason }}</span>{% endif %}</div>
+      {% if a.status == "open" %}<span class="badge accent" title="{{ t.badge_open_hint }}">{{ t.badge_open }}</span>{% else if !a.reason.is_empty() %}<span class="badge" title="{{ t.badge_acked_hint }}">{{ a.reason }}</span>{% endif %}</div>
     <div class="article-meta"><a class="muted" href="/articles?feed={{ a.feed_id }}&amp;view=all">{{ a.feed }}</a> · <span title="{{ a.when_abs }}">{{ a.when }}</span></div>
     {% if !a.summary.is_empty() %}<div class="article-summary">{{ a.summary }}</div>{% endif %}
     <div class="article-actions">
       <form method="post" action="/articles/{{ a.id }}/read" class="inline"
             hx-post="/articles/{{ a.id }}/read" hx-target="#article-{{ a.id }}" hx-swap="outerHTML">
         <input type="hidden" name="value" value="{% if a.read %}0{% else %}1{% endif %}">
-        <button class="sm ghost" type="submit" data-kb="read">{% if a.read %}{{ t.get("mark_unread") }}{% else %}{{ t.get("mark_read") }}{% endif %}</button>
+        <button class="sm ghost" type="submit" data-kb="read">{% if a.read %}{{ t.mark_unread }}{% else %}{{ t.mark_read }}{% endif %}</button>
       </form>
       <form method="post" action="/articles/{{ a.id }}/star" class="inline"
             hx-post="/articles/{{ a.id }}/star" hx-target="#article-{{ a.id }}" hx-swap="outerHTML">
         <input type="hidden" name="value" value="{% if a.starred %}0{% else %}1{% endif %}">
         <button class="sm ghost {% if a.starred %}starred{% endif %}" type="submit" data-kb="star"
-                title="{% if a.starred %}{{ t.get("unstar") }}{% else %}{{ t.get("star") }}{% endif %}">{% if a.starred %}★{% else %}☆{% endif %}</button>
+                title="{% if a.starred %}{{ t.unstar }}{% else %}{{ t.star }}{% endif %}">{% if a.starred %}★{% else %}☆{% endif %}</button>
       </form>
-      {% if let Some(u) = a.url %}<a class="btn sm ghost" href="{{ u }}" target="_blank" rel="noopener noreferrer" data-kb="original">{{ t.get("original") }} ↗</a>{% endif %}
+      {% if let Some(u) = a.url %}<a class="btn sm ghost" href="{{ u }}" target="_blank" rel="noopener noreferrer" data-kb="original">{{ t.original }} ↗</a>{% endif %}
     </div>
   </div>
   {% if let Some(img) = a.image %}

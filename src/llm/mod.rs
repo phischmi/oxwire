@@ -314,7 +314,7 @@ fn digest_schema() -> Value {
 }
 
 fn system_prompt(lang: Lang) -> String {
-    let language = lang.t("language.english_name");
+    let language = lang.tr().language_english_name;
     format!(
         "You write a news digest for one user from the new articles of their RSS/Atom feeds. \
 oxwire lays it out with the articles' pictures and sources and publishes it in its web UI and \

@@ -5,7 +5,7 @@ use super::*;
 #[derive(Template)]
 #[template(path = "feeds.html")]
 pub(super) struct FeedsPage {
-    t: Tr,
+    t: &'static Tr,
     lang: Lang,
     title: String,
     nav: &'static str,
@@ -32,21 +32,15 @@ impl FilterVm {
         let keep = r.rule.mode == "keep";
         Self {
             id: r.rule.id,
-            scope: r
-                .feed_name
-                .unwrap_or_else(|| t.get("filter_all_feeds").into()),
+            scope: r.feed_name.unwrap_or_else(|| t.filter_all_feeds.into()),
             keep,
-            mode: if keep {
-                t.get("filter_keep")
-            } else {
-                t.get("filter_block")
-            },
+            mode: if keep { t.filter_keep } else { t.filter_block },
             field: match r.rule.field.as_str() {
-                "title" => t.get("filter_field_title"),
-                "url" => t.get("filter_field_url"),
-                _ => t.get("filter_field_text"),
+                "title" => t.filter_field_title,
+                "url" => t.filter_field_url,
+                _ => t.filter_field_text,
             },
-            delete_confirm: lang.tf("feeds.filter_delete_confirm", &[("terms", &r.rule.terms)]),
+            delete_confirm: (lang.tr().feeds_filter_delete_confirm)(&r.rule.terms),
             terms: r.rule.terms,
             hits: r.hits,
         }
@@ -56,7 +50,7 @@ impl FilterVm {
 #[derive(Template)]
 #[template(path = "feed_row.html")]
 pub(super) struct FeedRow {
-    t: Tr,
+    t: &'static Tr,
     f: FeedVm,
 }
 
@@ -74,7 +68,7 @@ pub(super) async fn feeds_page(
     render(&FeedsPage {
         t: lang.tr(),
         lang,
-        title: lang.t("nav_feeds").into(),
+        title: lang.tr().nav_feeds.into(),
         nav: "feeds",
         flash,
         feeds,
@@ -108,7 +102,7 @@ pub(super) async fn filter_add(
 ) -> AppResult<Response> {
     const BACK: &str = "/feeds#filters";
     if db::filters::parse_terms(&f.terms).is_empty() {
-        return Ok(redirect_err(BACK, lang.t("feeds.keyword_missing")));
+        return Ok(redirect_err(BACK, lang.tr().feeds_keyword_missing));
     }
     let feed_id = opt_id(&f.feed_id);
     if let Some(id) = feed_id
@@ -117,11 +111,11 @@ pub(super) async fn filter_add(
         return Err(AppError::NotFound);
     }
     db::filters::create(&s.db, feed_id, &f.mode, &f.field, &f.terms).await?;
-    let mut msg = lang.t("feeds.filter_rule_added").to_string();
+    let mut msg = lang.tr().feeds_filter_rule_added.to_string();
     if f.apply.as_deref() == Some("1") {
         let rules = db::filters::load(&s.db).await?;
         let n = db::filters::apply_existing(&s.db, &rules).await?;
-        msg = format!("{msg} {}", lang.plural("feeds.filtered_existing", n as i64));
+        msg = format!("{msg} {}", (lang.tr().feeds_filtered_existing)(n as i64));
     }
     Ok(redirect_ok(BACK, &msg))
 }
@@ -134,7 +128,7 @@ pub(super) async fn filter_delete(
     db::filters::delete(&s.db, id).await?;
     Ok(redirect_ok(
         "/feeds#filters",
-        lang.t("feeds.filter_rule_deleted"),
+        lang.tr().feeds_filter_rule_deleted,
     ))
 }
 
@@ -165,7 +159,7 @@ pub(super) struct FeedForm {
 #[derive(Template)]
 #[template(path = "feed_choose.html")]
 pub(super) struct FeedChoosePage {
-    t: Tr,
+    t: &'static Tr,
     lang: Lang,
     title: String,
     nav: &'static str,
@@ -181,9 +175,9 @@ pub(super) async fn feed_add(
     Form(f): Form<FeedForm>,
 ) -> AppResult<Response> {
     let Some(input) = crate::discover::normalize(&f.url) else {
-        return Ok(redirect_err("/feeds", lang.t("feeds.url_missing")));
+        return Ok(redirect_err("/feeds", lang.tr().feeds_url_missing));
     };
-    let exists = || redirect_err("/feeds", lang.t("feeds.feed_already_exists"));
+    let exists = || redirect_err("/feeds", lang.tr().feeds_feed_already_exists);
     let url = if f.direct.as_deref() == Some("1") {
         input.to_string()
     } else {
@@ -202,7 +196,7 @@ pub(super) async fn feed_add(
             Ok(found) if found.is_empty() => {
                 return Ok(redirect_err(
                     "/feeds",
-                    &lang.tf("feeds.none_found", &[("url", &input)]),
+                    &(lang.tr().feeds_none_found)(&input),
                 ));
             }
             Ok(found) if found.len() == 1 => found[0].url.clone(),
@@ -210,12 +204,9 @@ pub(super) async fn feed_add(
                 return render(&FeedChoosePage {
                     t: lang.tr(),
                     lang,
-                    title: lang.t("choose_feed_title").into(),
+                    title: lang.tr().choose_feed_title.into(),
                     nav: "feeds",
-                    intro: lang.tf(
-                        "feeds.choose_intro",
-                        &[("url", &input), ("n", &found.len())],
-                    ),
+                    intro: (lang.tr().feeds_choose_intro)(&input, &found.len()),
                     found,
                     custom_title: f.custom_title.clone().unwrap_or_default(),
                     topic_id: f.topic_id.clone().unwrap_or_default(),
@@ -247,17 +238,14 @@ pub(super) async fn feed_add(
             Ok(r) => redirect_ok(
                 "/feeds",
                 &if url != input.as_str() {
-                    lang.tf(
-                        "feeds.found_and_added",
-                        &[("url", &url), ("n", &r.new_articles)],
-                    )
+                    (lang.tr().feeds_found_and_added)(&url, &r.new_articles)
                 } else {
-                    lang.tf("feeds.added", &[("n", &r.new_articles)])
+                    (lang.tr().feeds_added)(&r.new_articles)
                 },
             ),
             Err(e) => redirect_err(
                 "/feeds",
-                &lang.tf("feeds.added_fetch_failed", &[("error", &format!("{e:#}"))]),
+                &(lang.tr().feeds_added_fetch_failed)(&format!("{e:#}")),
             ),
         },
     )
@@ -266,7 +254,7 @@ pub(super) async fn feed_add(
 #[derive(Template)]
 #[template(path = "feed_edit.html")]
 pub(super) struct FeedEditPage {
-    t: Tr,
+    t: &'static Tr,
     lang: Lang,
     title: String,
     nav: &'static str,
@@ -341,7 +329,7 @@ pub(super) async fn feed_update(
     if let Some(other) = db::feeds::find_by_url(&s.db, &url).await?
         && other.id != id
     {
-        return Ok(redirect_err(&back, lang.t("feeds.url_taken")));
+        return Ok(redirect_err(&back, lang.tr().feeds_url_taken));
     }
     db::feeds::update(
         &s.db,
@@ -371,7 +359,7 @@ pub(super) async fn feed_update(
         }
         tx.commit().await?;
     }
-    Ok(redirect_ok("/feeds", lang.t("feeds.feed_saved")))
+    Ok(redirect_ok("/feeds", lang.tr().feeds_feed_saved))
 }
 
 pub(super) async fn feed_refresh(
@@ -393,12 +381,9 @@ pub(super) async fn feed_refresh(
     Ok(match result {
         Ok(r) => redirect_ok(
             &back,
-            &lang.plural("feeds.new_articles", r.new_articles as i64),
+            &(lang.tr().feeds_new_articles)(r.new_articles as i64),
         ),
-        Err(e) => redirect_err(
-            &back,
-            &lang.tf("feeds.fetch_failed", &[("error", &format!("{e:#}"))]),
-        ),
+        Err(e) => redirect_err(&back, &(lang.tr().feeds_fetch_failed)(&format!("{e:#}"))),
     })
 }
 
@@ -419,7 +404,7 @@ pub(super) async fn feed_delete(
     if is_htmx(&headers) && bq.back.is_none() {
         return Ok(Html("").into_response());
     }
-    Ok(redirect_ok("/feeds", lang.t("feeds.feed_deleted")))
+    Ok(redirect_ok("/feeds", lang.tr().feeds_feed_deleted))
 }
 
 pub(super) async fn feeds_import(
@@ -452,38 +437,35 @@ pub(super) async fn feeds_import(
     if xml.trim().is_empty() {
         return Ok(redirect_err(
             "/feeds",
-            lang.t("feeds.no_opml_file_selected"),
+            lang.tr().feeds_no_opml_file_selected,
         ));
     }
     match opml::import(&s.db, &xml, create_topics).await {
         Ok(r) => {
             s.poller.wake();
-            let mut parts = vec![lang.tf(
-                "feeds.opml_imported",
-                &[("added", &r.added), ("existing", &r.existing)],
-            )];
+            let mut parts = vec![(lang.tr().feeds_opml_imported)(&r.added, &r.existing)];
             if r.invalid > 0 {
-                parts.push(format!("{} {}", r.invalid, lang.t("feeds.invalid")));
+                parts.push(format!("{} {}", r.invalid, lang.tr().feeds_invalid));
             }
             if r.with_topic > 0 {
                 parts.push(format!(
                     "{} {}",
                     r.with_topic,
-                    lang.t("feeds.with_default_topic")
+                    lang.tr().feeds_with_default_topic
                 ));
             }
             if r.topics_created > 0 {
                 parts.push(format!(
                     "{} {}",
                     r.topics_created,
-                    lang.t("feeds.topics_created")
+                    lang.tr().feeds_topics_created
                 ));
             }
             Ok(redirect_ok("/feeds", &format!("{}.", parts.join(", "))))
         }
         Err(e) => Ok(redirect_err(
             "/feeds",
-            &lang.tf("feeds.opml_failed", &[("error", &format!("{e:#}"))]),
+            &(lang.tr().feeds_opml_failed)(&format!("{e:#}")),
         )),
     }
 }

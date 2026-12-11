@@ -38,7 +38,7 @@ use crate::{
     db::{self, oauth::REFRESH_GRACE_SECS},
     error::{AppError, AppResult},
     util::{ct_eq, random_token, sha256_b64url, sha256_hex},
-    web::{i18n::Lang, tr::Tr},
+    web::i18n::{Lang, Tr},
 };
 
 pub const SCOPE: &str = "oxwire";
@@ -327,7 +327,7 @@ pub struct AuthorizeQuery {
 #[derive(Template)]
 #[template(path = "consent.html")]
 struct ConsentPage {
-    t: Tr,
+    t: &'static Tr,
     lang: Lang,
     title: &'static str,
     nav: &'static str,
@@ -342,7 +342,7 @@ fn consent_error(lang: Lang, msg: impl Into<String>) -> AppResult<Response> {
     let page = ConsentPage {
         t: lang.tr(),
         lang,
-        title: lang.t("consent_failed"),
+        title: lang.tr().consent_failed,
         nav: "",
         client_name: String::new(),
         client_id: String::new(),
@@ -374,16 +374,13 @@ pub async fn authorize_get(
 ) -> AppResult<Response> {
     // Errors before the redirect URI is validated must not redirect.
     let Some(client_id) = q.client_id.filter(|c| !c.is_empty()) else {
-        return consent_error(lang, lang.t("oauth.client_id_missing"));
+        return consent_error(lang, lang.tr().oauth_client_id_missing);
     };
     let Some(redirect_uri) = q.redirect_uri.filter(|r| !r.is_empty()) else {
-        return consent_error(lang, lang.t("oauth.redirect_uri_missing"));
+        return consent_error(lang, lang.tr().oauth_redirect_uri_missing);
     };
     if !redirect_allowed(&s, &redirect_uri) {
-        return consent_error(
-            lang,
-            lang.tf("oauth.redirect_not_allowed", &[("uri", &redirect_uri)]),
-        );
+        return consent_error(lang, (lang.tr().oauth_redirect_not_allowed)(&redirect_uri));
     }
     let client = match db::oauth::get_client(&s.db, &client_id).await? {
         Some(c) if c.kind == "dcr" => c,
@@ -398,19 +395,19 @@ pub async fn authorize_get(
                             None => {
                                 return consent_error(
                                     lang,
-                                    format!("{}: {e}", lang.t("oauth.client_metadata")),
+                                    format!("{}: {e}", lang.tr().oauth_client_metadata),
                                 );
                             }
                         }
                     }
                 }
             } else {
-                return consent_error(lang, lang.t("oauth.unknown_client"));
+                return consent_error(lang, lang.tr().oauth_unknown_client);
             }
         }
     };
     if !redirect_matches(&client.redirect_uris(), &redirect_uri) {
-        return consent_error(lang, lang.t("oauth.redirect_uri_not_registered"));
+        return consent_error(lang, lang.tr().oauth_redirect_uri_not_registered);
     }
 
     // From here on errors are reported to the client via redirect.
@@ -469,11 +466,11 @@ pub async fn authorize_get(
     let page = ConsentPage {
         t: lang.tr(),
         lang,
-        title: lang.t("consent_title"),
+        title: lang.tr().consent_title,
         nav: "",
         client_name: client
             .client_name
-            .unwrap_or_else(|| lang.t("oauth.unnamed_client").into()),
+            .unwrap_or_else(|| lang.tr().oauth_unnamed_client.into()),
         client_id: client.client_id,
         redirect_host: Url::parse(&redirect_uri)
             .ok()
@@ -497,10 +494,10 @@ pub async fn authorize_post(
     Form(f): Form<ConsentForm>,
 ) -> AppResult<Response> {
     let Some(p) = s.oauth.pending.lock().unwrap().remove(&f.nonce) else {
-        return consent_error(lang, lang.t("oauth.request_expired"));
+        return consent_error(lang, lang.tr().oauth_request_expired);
     };
     if p.expires_at < db::now() {
-        return consent_error(lang, lang.t("oauth.request_expired"));
+        return consent_error(lang, lang.tr().oauth_request_expired);
     }
     if f.decision != "allow" {
         tracing::info!(client_id = %p.client_id, "OAuth consent denied");
