@@ -242,8 +242,8 @@ UI texts (German and English) live in `locales/de.yml` and `locales/en.yml` and 
 templates use `{{ t.get("key") }}`. `cargo test` fails if a key is missing in a language, unused, or has
 different placeholders.
 
-CI runs `cargo fmt --check`, `cargo clippy -D warnings` and `cargo test` on every push and builds the
-container image (`:main` for the main branch, `:X.Y.Z` and `:latest` for release tags). Technical details
+CI runs `cargo fmt --check`, `cargo clippy -D warnings` and `cargo test` on every pull request and on main. A
+merged version bump in `Cargo.toml` releases the container image (`:X.Y.Z`, `:X.Y`, `:latest`). Technical details
 live next to the code: module docs in `src/`, configuration in `.env.example`, deployment in
 `docker-compose.yml` and `Dockerfile`.
 

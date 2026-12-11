@@ -23,8 +23,15 @@ repository on a branch with the same name, and open both PRs together.**
 
 ## Shared conventions (not checked automatically)
 
-- Branches and images: `main` → `:main`, `claude/*` → `:dev`, tag `vX.Y.Z`
-  → `:X.Y.Z`, `:X.Y`, `:latest`. No other long-lived branches.
+- Branches: only `main`; work happens on short-lived branches with a PR.
+- Images: no image per push. A PR builds an amd64 image without pushing it.
+  `:dev` only via "Run workflow" (Actions → CI) on a branch, for trying it live.
+- Releases: raise `version` in `Cargo.toml` (and `Cargo.lock`) in the PR,
+  patch for fixes, minor for features, and add a `CHANGELOG.md` entry where
+  there is one. Merging it to `main` builds `:X.Y.Z`, `:X.Y`, `:latest`,
+  tags `vX.Y.Z` and creates the GitHub release. Do not push tags by hand.
+  Bump the version when a PR is worth deploying, not for every small one.
+- The NAS runs `:latest`.
 - Before every push: `cargo fmt`, `cargo clippy --all-targets -- -D warnings`,
   `cargo test`.
 - UI languages: German (default) and English. Every visible text comes from
