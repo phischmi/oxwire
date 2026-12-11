@@ -1,13 +1,17 @@
 # syntax=docker/dockerfile:1.7
 #
-# Multi-stage build producing a static binary in a minimal image.
-# The build stage runs natively on the build machine ($BUILDPLATFORM, e.g.
-# arm64 on Apple Silicon) and cross-compiles with cargo-zigbuild to musl,
-# so no slow QEMU emulation is involved:
+# Multi-stage build. The build stage runs natively on the build machine
+# ($BUILDPLATFORM, e.g. arm64 on Apple Silicon) and cross-compiles to musl
+# with cargo-zigbuild, so no QEMU emulation is involved:
 #
-#   docker buildx build --platform linux/amd64 -t oxwire:latest --load .
+#   docker buildx build --platform linux/amd64 -t <name>:latest --load .
+#
+# Shared with the sibling repository (see CLAUDE.md): everything outside the
+# "project-specific" blocks must be identical in both, the sync job checks it.
 
-ARG RUST_VERSION=1.97
+ARG RUST_VERSION=1.100
+# >>> project-specific
+# <<< project-specific
 
 FROM --platform=$BUILDPLATFORM rust:${RUST_VERSION}-slim-trixie AS builder
 ARG TARGETARCH
@@ -29,15 +33,20 @@ WORKDIR /src
 COPY Cargo.toml Cargo.lock ./
 COPY migrations ./migrations
 COPY templates ./templates
-COPY locales ./locales
 COPY static ./static
 COPY src ./src
+# >>> project-specific
+COPY locales ./locales
+# <<< project-specific
 
+# The binary name comes from Cargo.toml, so the product name lives in one place.
 RUN --mount=type=cache,target=/usr/local/cargo/registry,sharing=locked \
     --mount=type=cache,target=/src/target,sharing=locked \
-    cargo zigbuild --release --locked --target "$(cat /rust-target)" \
- && cp "target/$(cat /rust-target)/release/oxwire" /oxwire
+    name="$(sed -n 's/^name = "\(.*\)"/\1/p' Cargo.toml | head -n1)" \
+ && cargo zigbuild --release --locked --target "$(cat /rust-target)" \
+ && cp "target/$(cat /rust-target)/release/$name" /app
 
+# >>> project-specific
 # Minimal root filesystem for the scratch image: CA certificates, a nonroot
 # user entry, a writable /tmp and the data directory.
 RUN mkdir -p /rootfs/etc/ssl/certs /rootfs/tmp /rootfs/data \
@@ -57,7 +66,7 @@ LABEL org.opencontainers.image.title="oxwire" \
       org.opencontainers.image.licenses="AGPL-3.0-or-later"
 
 COPY --from=builder /rootfs/ /
-COPY --from=builder /oxwire /oxwire
+COPY --from=builder /app /oxwire
 
 ENV OXWIRE_BIND=0.0.0.0:8080 \
     OXWIRE_DATA_DIR=/data \
@@ -70,3 +79,4 @@ EXPOSE 8080
 HEALTHCHECK --interval=30s --timeout=5s --start-period=10s --retries=3 CMD ["/oxwire", "healthcheck"]
 ENTRYPOINT ["/oxwire"]
 CMD ["serve"]
+# <<< project-specific
