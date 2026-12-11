@@ -1,8 +1,11 @@
 # Tests on every push and pull request; container image to GHCR:
-#   push to main   -> ghcr.io/<owner>/oxwire:main and :sha-<short>
-#   tag vX.Y.Z     -> :X.Y.Z, :X.Y and :latest
-#   push to claude/* -> :dev (amd64 only, for quick tests before a release)
-#   pull request   -> image is built (Dockerfile check) but not pushed
+#   push to main     -> ghcr.io/<owner>/<repo>:main and :sha-<short>
+#   push to claude/* -> :dev (amd64 only, for trying changes live)
+#   tag vX.Y.Z       -> :X.Y.Z, :X.Y and :latest
+#   pull request     -> image is built but not pushed
+#
+# Shared with the sibling repository (see CLAUDE.md): everything outside the
+# "project-specific" blocks must be identical in both, the sync job checks it.
 name: CI
 
 on:
@@ -19,18 +22,40 @@ concurrency:
   group: ci-${{ github.ref }}
   cancel-in-progress: ${{ github.event_name == 'pull_request' || startsWith(github.ref, 'refs/heads/claude/') }}
 
+env:
+  DEV: ${{ startsWith(github.ref, 'refs/heads/claude/') }}
+  # >>> project-specific
+  SIBLING: phischmi/easy-rustic
+  # <<< project-specific
+
 jobs:
   test:
     runs-on: ubuntu-latest
+    # >>> project-specific
+    # <<< project-specific
     steps:
       - uses: actions/checkout@v7
       - uses: dtolnay/rust-toolchain@stable
         with:
           components: clippy, rustfmt
       - uses: Swatinem/rust-cache@v2
+      # >>> project-specific
+      # <<< project-specific
       - run: cargo fmt --check
       - run: cargo clippy --all-targets --locked -- -D warnings
       - run: cargo test --locked
+        # >>> project-specific
+        # (none)
+        # <<< project-specific
+
+  # Shared files must match the sibling repository: on a branch the sibling's
+  # branch of the same name if there is one, else its main. Does not block the
+  # image; a red sync job means "make the same change over there".
+  sync:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v7
+      - run: .github/sync-check.sh "$SIBLING" "${GITHUB_HEAD_REF:-$GITHUB_REF_NAME}"
 
   image:
     needs: test
@@ -38,8 +63,6 @@ jobs:
     permissions:
       contents: read
       packages: write
-    env:
-      DEV: ${{ startsWith(github.ref, 'refs/heads/claude/') }}
     steps:
       - uses: actions/checkout@v7
 
@@ -74,10 +97,9 @@ jobs:
           username: ${{ github.actor }}
           password: ${{ secrets.GITHUB_TOKEN }}
 
-      # Multi-arch image for x86 servers and ARM hosts (Raspberry Pi 4/5, ARM NAS).
-      # Both binaries are cross-compiled on the amd64 runner, no QEMU (see Dockerfile).
-      # :dev is amd64 only and keeps its own build cache, so it does not evict the
-      # multi-arch cache of main and releases.
+      # amd64 and arm64, both cross-compiled on the amd64 runner without QEMU
+      # (see Dockerfile). :dev is amd64 only and keeps its own build cache, so
+      # it does not evict the multi-arch cache of main and releases.
       - uses: docker/build-push-action@v7
         with:
           context: .

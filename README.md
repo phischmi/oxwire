@@ -247,6 +247,9 @@ container image (`:main` for the main branch, `:X.Y.Z` and `:latest` for release
 live next to the code: module docs in `src/`, configuration in `.env.example`, deployment in
 `docker-compose.yml` and `Dockerfile`.
 
+CI, branches, the Docker build and the files kept identical with the sibling repository are described in
+[`CLAUDE.md`](CLAUDE.md).
+
 ## License
 
 [GNU AGPL v3.0 or later](LICENSE). You can use, change and share oxwire freely. If you run a modified

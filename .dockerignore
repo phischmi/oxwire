@@ -1,9 +1,14 @@
 target/
 data/
 .git/
+.github/
 .env
 *.db
 *.db-*
+compose*.yml
 docker-compose*.yml
-README.md
+tests/
 docs/
+README.md
+CHANGELOG.md
+CLAUDE.md
