@@ -137,6 +137,11 @@ password.
 4. Optional: under *Settings*, write your digest preferences and enable the reader API for apps.
 
 Update with `docker compose pull && docker compose up -d`; database migrations run on start.
+
+To try a change before it is released, set the image to `ghcr.io/phischmi/oxwire:dev` and run the
+same commands. `:dev` is built from the latest push to a development branch (amd64 only) and can be
+broken or contain database migrations that a release does not have yet; switch back to your usual
+tag afterwards.
 Forgot the password? `docker compose exec oxwire /oxwire reset-password`.
 
 ## Digests via an API
