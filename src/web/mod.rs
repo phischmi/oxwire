@@ -7,7 +7,6 @@
 
 pub mod i18n;
 pub mod pages;
-pub mod tr;
 pub mod views;
 
 use axum::{

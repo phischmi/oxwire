@@ -2,7 +2,7 @@
 {% block content %}
 <div class="page-head">
   <h1>{{ f.name }}</h1>
-  <a class="btn" href="/feeds">← {{ t.get("back") }}</a>
+  <a class="btn" href="/feeds">← {{ t.back }}</a>
 </div>
 {% include "_flash.html" %}
 
@@ -10,74 +10,74 @@
   <form method="post" action="/feeds/{{ f.id }}">
     <div class="form-grid cols-2">
       <div>
-        <label for="url">{{ t.get("feed_url") }}</label>
+        <label for="url">{{ t.feed_url }}</label>
         <input id="url" name="url" type="url" required value="{{ f.url }}">
       </div>
       <div>
-        <label for="custom_title">{{ t.get("custom_name") }}</label>
-        <input id="custom_title" name="custom_title" type="text" value="{{ custom_title }}" placeholder="{{ t.get("from_feed") }}">
+        <label for="custom_title">{{ t.custom_name }}</label>
+        <input id="custom_title" name="custom_title" type="text" value="{{ custom_title }}" placeholder="{{ t.from_feed }}">
       </div>
       <div>
-        <label for="topic_id">{{ t.get("default_topic") }}</label>
+        <label for="topic_id">{{ t.default_topic }}</label>
         <select id="topic_id" name="topic_id">
-          <option value="">{{ t.get("none_option") }}</option>
+          <option value="">{{ t.none_option }}</option>
           {% for tp in topics %}
           <option value="{{ tp.id }}" {% if self.topic_selected(tp.id) %}selected{% endif %}>{{ tp.name }}</option>
           {% endfor %}
         </select>
-        <div class="hint">{{ t.get("default_topic_hint") }}</div>
+        <div class="hint">{{ t.default_topic_hint }}</div>
       </div>
       <div>
-        <label for="full_text">{{ t.get("feed_full_text") }}</label>
+        <label for="full_text">{{ t.feed_full_text }}</label>
         <select id="full_text" name="full_text">
-          <option value="" {% if full_text.is_none() %}selected{% endif %}>{{ t.get("full_text_default") }} ({% if global_full_text %}{{ t.get("full_text_on") }}{% else %}{{ t.get("full_text_off") }}{% endif %})</option>
-          <option value="1" {% if full_text == Some(1) %}selected{% endif %}>{{ t.get("full_text_on") }}</option>
-          <option value="0" {% if full_text == Some(0) %}selected{% endif %}>{{ t.get("full_text_off") }}</option>
+          <option value="" {% if full_text.is_none() %}selected{% endif %}>{{ t.full_text_default }} ({% if global_full_text %}{{ t.full_text_on }}{% else %}{{ t.full_text_off }}{% endif %})</option>
+          <option value="1" {% if full_text == Some(1) %}selected{% endif %}>{{ t.full_text_on }}</option>
+          <option value="0" {% if full_text == Some(0) %}selected{% endif %}>{{ t.full_text_off }}</option>
         </select>
-        <div class="hint">{{ t.get("feed_full_text_hint") }}</div>
+        <div class="hint">{{ t.feed_full_text_hint }}</div>
       </div>
     </div>
     <div class="form-options">
       <input type="hidden" name="options" value="1">
       <div>
-        <label class="check"><input type="checkbox" name="strip_boilerplate" value="1" {% if strip_boilerplate %}checked{% endif %}> {{ t.get("feed_boilerplate") }}</label>
-        <div class="hint check-hint">{{ t.get("feed_boilerplate_hint") }}{% if strip_boilerplate %} {{ t.get("feed_boilerplate_found") }}: {{ boilerplate_count }}.{% endif %}</div>
+        <label class="check"><input type="checkbox" name="strip_boilerplate" value="1" {% if strip_boilerplate %}checked{% endif %}> {{ t.feed_boilerplate }}</label>
+        <div class="hint check-hint">{{ t.feed_boilerplate_hint }}{% if strip_boilerplate %} {{ t.feed_boilerplate_found }}: {{ boilerplate_count }}.{% endif %}</div>
       </div>
       <div>
-        <label class="check"><input type="checkbox" name="enabled" value="1" {% if f.enabled %}checked{% endif %}> {{ t.get("feed_active") }}</label>
+        <label class="check"><input type="checkbox" name="enabled" value="1" {% if f.enabled %}checked{% endif %}> {{ t.feed_active }}</label>
       </div>
     </div>
     <div class="form-actions">
-      <button class="primary" type="submit">{{ t.get("save") }}</button>
+      <button class="primary" type="submit">{{ t.save }}</button>
     </div>
   </form>
 </div>
 
 <div class="grid">
   <div class="card {% if f.error_count > 0 %}danger{% endif %}">
-    <div class="stat-label">{{ t.get("status") }}</div>
+    <div class="stat-label">{{ t.status }}</div>
     {% if f.error_count > 0 %}
-      <div class="stat-value">{{ f.error_count }}× {{ t.get("error") }}</div>
+      <div class="stat-value">{{ f.error_count }}× {{ t.error }}</div>
       {% if let Some(e) = f.last_error %}<div class="stat-sub break">{{ e }}</div>{% endif %}
     {% else %}
       <div class="stat-value">OK</div>
     {% endif %}
-    <div class="stat-sub">{{ t.get("fetched") }} {{ f.last_fetched }} · {{ t.get("last_ok") }} {{ f.last_success }}</div>
+    <div class="stat-sub">{{ t.fetched }} {{ f.last_fetched }} · {{ t.last_ok }} {{ f.last_success }}</div>
   </div>
   <div class="card">
-    <div class="stat-label">{{ t.get("nav_articles") }}</div>
-    <div class="stat-value">{{ f.unread_count }} <span class="muted small">{{ t.get("unread_lc") }}</span></div>
-    <div class="stat-sub">{{ f.article_count }} {{ t.get("stored") }} · {{ f.open_count }} {{ t.get("pending_lc") }}{% if let Some(s) = f.site_url %} · <a href="{{ s }}" target="_blank" rel="noopener noreferrer">{{ t.get("website") }}</a>{% endif %}</div>
-    <form method="post" action="/feeds/{{ f.id }}/refresh" class="mt-s"><button class="sm" type="submit">↻ {{ t.get("fetch_now") }}</button></form>
+    <div class="stat-label">{{ t.nav_articles }}</div>
+    <div class="stat-value">{{ f.unread_count }} <span class="muted small">{{ t.unread_lc }}</span></div>
+    <div class="stat-sub">{{ f.article_count }} {{ t.stored }} · {{ f.open_count }} {{ t.pending_lc }}{% if let Some(s) = f.site_url %} · <a href="{{ s }}" target="_blank" rel="noopener noreferrer">{{ t.website }}</a>{% endif %}</div>
+    <form method="post" action="/feeds/{{ f.id }}/refresh" class="mt-s"><button class="sm" type="submit">↻ {{ t.fetch_now }}</button></form>
   </div>
 </div>
 
 <div class="card">
   <div class="page-head mb-s">
-    <h2 class="m0">{{ t.get("latest_of_feed") }}</h2>
-    <a class="small" href="/articles?feed={{ f.id }}&amp;view=all">{{ t.get("all") }} →</a>
+    <h2 class="m0">{{ t.latest_of_feed }}</h2>
+    <a class="small" href="/articles?feed={{ f.id }}&amp;view=all">{{ t.all }} →</a>
   </div>
-  {% if articles.is_empty() %}<p class="muted">{{ t.get("no_articles_yet") }}</p>{% else %}
+  {% if articles.is_empty() %}<p class="muted">{{ t.no_articles_yet }}</p>{% else %}
   <ul class="list">
     {% for a in articles %}{% include "article_item.html" %}{% endfor %}
   </ul>
@@ -85,10 +85,10 @@
 </div>
 
 <div class="card danger">
-  <h2>{{ t.get("delete_feed") }}</h2>
-  <p class="small">{{ t.get("delete_feed_hint") }}</p>
+  <h2>{{ t.delete_feed }}</h2>
+  <p class="small">{{ t.delete_feed_hint }}</p>
   <form method="post" action="/feeds/{{ f.id }}/delete" hx-post="/feeds/{{ f.id }}/delete?back=1" hx-confirm="{{ f.delete_confirm }}">
-    <button class="danger" type="submit">{{ t.get("delete_feed") }}</button>
+    <button class="danger" type="submit">{{ t.delete_feed }}</button>
   </form>
 </div>
 {% endblock %}

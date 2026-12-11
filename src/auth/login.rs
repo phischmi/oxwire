@@ -39,7 +39,7 @@ use crate::{
     db,
     error::{AppError, AppResult},
     util::ct_eq,
-    web::{i18n::Lang, i18n::referer_path, tr::Tr},
+    web::i18n::{Lang, Tr, referer_path},
 };
 
 pub const COOKIE: &str = "oxwire_session";
@@ -175,14 +175,14 @@ pub async fn reset(db: &db::Db) -> Result<()> {
 
 fn check_new_password(pw: &str, pw2: &str, lang: Lang) -> Result<(), String> {
     if pw != pw2 {
-        return Err(lang.t("login.passwords_differ").into());
+        return Err(lang.tr().login_passwords_differ.into());
     }
     let n = pw.chars().count();
     if n < MIN_LEN {
-        return Err(lang.tf("login.password_too_short", &[("min", &MIN_LEN)]));
+        return Err((lang.tr().login_password_too_short)(&MIN_LEN));
     }
     if n > MAX_LEN {
-        return Err(lang.t("login.password_too_long").into());
+        return Err(lang.tr().login_password_too_long.into());
     }
     Ok(())
 }
@@ -287,7 +287,7 @@ pub async fn require_login(State(s): State<AppState>, req: Request, next: Next) 
 #[derive(Template)]
 #[template(path = "login.html")]
 struct LoginPage {
-    t: Tr,
+    t: &'static Tr,
     lang: Lang,
     title: String,
     nav: &'static str,
@@ -308,12 +308,7 @@ fn render(
     let page = LoginPage {
         t,
         lang,
-        title: if setup {
-            t.get("setup_title")
-        } else {
-            t.get("login_title")
-        }
-        .into(),
+        title: if setup { t.setup_title } else { t.login_title }.into(),
         nav: "",
         setup,
         error,
@@ -333,7 +328,7 @@ async fn signed_in(s: &AppState, h: &HeaderMap) -> AppResult<bool> {
 
 fn locked_msg(lang: Lang, secs: u64) -> String {
     let min = secs.div_ceil(60);
-    lang.plural("login.locked", min as i64)
+    (lang.tr().login_locked)(min as i64)
 }
 
 #[derive(Debug, Deserialize)]
@@ -387,7 +382,7 @@ pub async fn login_post(
         s.login.record_failure();
         tracing::warn!("failed login to the web UI");
         tokio::time::sleep(FAIL_DELAY).await;
-        let msg = lang.t("login.wrong_password").into();
+        let msg = lang.tr().login_wrong_password.into();
         return render(lang, false, Some(msg), next, StatusCode::UNAUTHORIZED);
     }
     s.login.reset_failures();
@@ -455,7 +450,7 @@ pub async fn setup_post(
     if !s.login.check_setup_code(&f.code) {
         s.login.record_failure();
         tokio::time::sleep(FAIL_DELAY).await;
-        let msg = lang.t("login.setup_code_wrong").into();
+        let msg = lang.tr().login_setup_code_wrong.into();
         return render(lang, true, Some(msg), next, StatusCode::UNAUTHORIZED);
     }
     if let Err(msg) = check_new_password(&f.password, &f.password2, lang) {
@@ -513,14 +508,14 @@ pub async fn change_password(
     if !verify_password(&s.db, &f.current).await? {
         s.login.record_failure();
         tokio::time::sleep(FAIL_DELAY).await;
-        return Ok(redirect_err(BACK, lang.t("login.current_password_wrong")));
+        return Ok(redirect_err(BACK, lang.tr().login_current_password_wrong));
     }
     if let Err(msg) = check_new_password(&f.password, &f.password2, lang) {
         return Ok(redirect_err(BACK, &msg));
     }
     set_password(&s.db, &f.password).await?;
     db::ui_sessions::delete_others(&s.db, session_cookie(&headers).as_deref()).await?;
-    Ok(redirect_ok(BACK, lang.t("login.password_changed")))
+    Ok(redirect_ok(BACK, lang.tr().login_password_changed))
 }
 
 /// Sign out every browser except this one.
@@ -530,7 +525,7 @@ pub async fn revoke_sessions(
     headers: HeaderMap,
 ) -> AppResult<Response> {
     let n = db::ui_sessions::delete_others(&s.db, session_cookie(&headers).as_deref()).await?;
-    let msg = lang.plural("login.signed_out_others", n as i64);
+    let msg = (lang.tr().login_signed_out_others)(n as i64);
     Ok(crate::web::pages::redirect_ok("/settings#login", &msg))
 }
 

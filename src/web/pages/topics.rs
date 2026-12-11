@@ -11,7 +11,7 @@ pub(super) struct TopicVm {
 #[derive(Template)]
 #[template(path = "topics.html")]
 pub(super) struct TopicsPage {
-    t: Tr,
+    t: &'static Tr,
     lang: Lang,
     title: String,
     nav: &'static str,
@@ -36,7 +36,7 @@ pub(super) async fn topics_page(
     render(&TopicsPage {
         t: lang.tr(),
         lang,
-        title: lang.t("nav_topics").into(),
+        title: lang.tr().nav_topics.into(),
         nav: "topics",
         flash,
         topics: topics
@@ -48,8 +48,8 @@ pub(super) async fn topics_page(
                     .map(|c| c.1)
                     .unwrap_or(0);
                 TopicVm {
-                    feeds_hint: lang.plural("topics.default_of_feeds", n as i64),
-                    delete_confirm: lang.tf("topics.delete_confirm", &[("name", &t.name)]),
+                    feeds_hint: (lang.tr().topics_default_of_feeds)(n as i64),
+                    delete_confirm: (lang.tr().topics_delete_confirm)(&t.name),
                     t,
                 }
             })
@@ -70,19 +70,19 @@ pub(super) struct TopicForm {
 
 pub(super) fn check_topic_name(name: &str, fallback: &str, lang: Lang) -> Result<(), String> {
     if name.trim().is_empty() {
-        return Err(lang.t("topics.name_empty").into());
+        return Err(lang.tr().topics_name_empty.into());
     }
     if name.trim().chars().count() > 60 {
-        return Err(lang.t("topics.name_too_long").into());
+        return Err(lang.tr().topics_name_too_long.into());
     }
     if db::topics::is_reserved(name, fallback) {
-        return Err(lang.tf("topics.reserved", &[("name", &fallback)]));
+        return Err((lang.tr().topics_reserved)(&fallback));
     }
     Ok(())
 }
 
 pub(super) fn topic_exists(lang: Lang) -> &'static str {
-    lang.t("topics.name_exists")
+    lang.tr().topics_name_exists
 }
 
 pub(super) async fn topic_add(
@@ -99,7 +99,7 @@ pub(super) async fn topic_add(
     }
     let order = opt_id(&f.sort_order).unwrap_or(0);
     db::topics::create(&s.db, &f.name, &f.description, order).await?;
-    Ok(redirect_ok("/topics", lang.t("topics.topic_created")))
+    Ok(redirect_ok("/topics", lang.tr().topics_topic_created))
 }
 
 pub(super) async fn topic_update(
@@ -128,7 +128,7 @@ pub(super) async fn topic_update(
         opt_id(&f.sort_order).unwrap_or(0),
     )
     .await?;
-    Ok(redirect_ok("/topics", lang.t("topics.topic_saved")))
+    Ok(redirect_ok("/topics", lang.tr().topics_topic_saved))
 }
 
 pub(super) async fn topic_delete(
@@ -141,7 +141,7 @@ pub(super) async fn topic_delete(
     if is_htmx(&headers) {
         return Ok(Html("").into_response());
     }
-    Ok(redirect_ok("/topics", lang.t("topics.topic_deleted")))
+    Ok(redirect_ok("/topics", lang.tr().topics_topic_deleted))
 }
 
 #[derive(Debug, Deserialize)]
@@ -166,6 +166,6 @@ pub(super) async fn fallback_rename(
     db::topics::set_fallback_name(&s.db, name).await?;
     Ok(redirect_ok(
         "/topics#fallback",
-        lang.t("topics.catch_all_topic_renamed"),
+        lang.tr().topics_catch_all_topic_renamed,
     ))
 }

@@ -39,7 +39,7 @@ pub(super) struct ClientVm {
 #[derive(Template)]
 #[template(path = "settings.html")]
 pub(super) struct SettingsPage {
-    t: Tr,
+    t: &'static Tr,
     lang: Lang,
     title: String,
     nav: &'static str,
@@ -90,33 +90,33 @@ pub(super) fn setting_meta(lang: Lang) -> [(&'static str, &'static str, &'static
     [
         (
             "poll_interval_min",
-            lang.t("setting.poll_interval_min.label"),
-            lang.t("setting.poll_interval_min.hint"),
+            lang.tr().setting_poll_interval_min_label,
+            lang.tr().setting_poll_interval_min_hint,
         ),
         (
             "batch_limit",
-            lang.t("setting.batch_limit.label"),
-            lang.t("setting.batch_limit.hint"),
+            lang.tr().setting_batch_limit_label,
+            lang.tr().setting_batch_limit_hint,
         ),
         (
             "auto_ack_days",
-            lang.t("setting.auto_ack_days.label"),
-            lang.t("setting.auto_ack_days.hint"),
+            lang.tr().setting_auto_ack_days_label,
+            lang.tr().setting_auto_ack_days_hint,
         ),
         (
             "teaser_chars",
-            lang.t("setting.teaser_chars.label"),
-            lang.t("setting.teaser_chars.hint"),
+            lang.tr().setting_teaser_chars_label,
+            lang.tr().setting_teaser_chars_hint,
         ),
         (
             "retention_days",
-            lang.t("setting.retention_days.label"),
-            lang.t("setting.retention_days.hint"),
+            lang.tr().setting_retention_days_label,
+            lang.tr().setting_retention_days_hint,
         ),
         (
             "stale_ack_hours",
-            lang.t("setting.stale_ack_hours.label"),
-            lang.t("setting.stale_ack_hours.hint"),
+            lang.tr().setting_stale_ack_hours_label,
+            lang.tr().setting_stale_ack_hours_hint,
         ),
     ]
 }
@@ -164,14 +164,14 @@ pub(super) async fn settings_view(
             let name = c
                 .client_name
                 .clone()
-                .unwrap_or_else(|| lang.t("settings.unnamed").into());
+                .unwrap_or_else(|| lang.tr().settings_unnamed.into());
             ClientVm {
-                revoke_confirm: lang.tf("settings.client_revoke_confirm", &[("name", &name)]),
+                revoke_confirm: (lang.tr().settings_client_revoke_confirm)(&name),
                 name,
                 kind: if c.kind == "cimd" {
-                    lang.t("settings.metadata_document").into()
+                    lang.tr().settings_metadata_document.into()
                 } else {
-                    lang.t("settings.registered").into()
+                    lang.tr().settings_registered.into()
                 },
                 connected: lang.datetime(c.created_at),
                 last_used: lang.opt_ago(c.last_used_at, now),
@@ -227,7 +227,7 @@ pub(super) async fn settings_view(
         feedback_more_count,
         t: lang.tr(),
         lang,
-        title: lang.t("nav_settings").into(),
+        title: lang.tr().nav_settings.into(),
         nav: "settings",
         flash,
         skip_read: cur.skip_read(),
@@ -246,17 +246,14 @@ pub(super) async fn settings_view(
             .as_ref()
             .map(|t| format!("{}/feed/{t}/digests.atom", s.cfg.base())),
         open,
-        ack_all_text: lang.tf("settings.ack_all_text", &[("n", &open)]),
-        ack_all_confirm: lang.tf("settings.ack_all_confirm", &[("n", &open)]),
+        ack_all_text: (lang.tr().settings_ack_all_text)(&open),
+        ack_all_confirm: (lang.tr().settings_ack_all_confirm)(&open),
         greader_url: s.cfg.base(),
         greader_user: db::greader::user(&s.db).await?,
         greader_enabled: db::greader::enabled(&s.db).await?,
         greader_sessions: match (sessions, last_session) {
-            (0, _) | (_, None) => lang.t("settings.none").into(),
-            (n, Some(t)) => lang.tf(
-                "settings.sessions_last_active",
-                &[("n", &n), ("ago", &lang.ago(t, now))],
-            ),
+            (0, _) | (_, None) => lang.tr().settings_none.into(),
+            (n, Some(t)) => (lang.tr().settings_sessions_last_active)(&n, &lang.ago(t, now)),
         },
         new_password,
         login_enabled: s.cfg.ui_auth == crate::config::UiAuth::Password,
@@ -282,16 +279,15 @@ pub(super) async fn settings_view(
 /// Rough cost of one digest: "ca. 0,10 $" / "about $0.10"
 fn per_digest(lang: Lang, usd: f64) -> String {
     if usd < 0.01 {
-        lang.t("settings.under_one_cent").into()
+        lang.tr().settings_under_one_cent.into()
     } else {
-        lang.tf("settings.about", &[("amount", &money(lang, usd))])
+        (lang.tr().settings_about)(&money(lang, usd))
     }
 }
 
 /// "0,84 $" / "$0.84"
 pub(super) fn money(lang: Lang, usd: f64) -> String {
-    lang.tf("format.usd", &[("amount", &format!("{usd:.2}"))])
-        .replace('.', lang.t("number.decimal_sep"))
+    (lang.tr().format_usd)(&format!("{usd:.2}")).replace('.', lang.tr().number_decimal_sep)
 }
 
 pub(super) async fn settings_api(
@@ -310,15 +306,12 @@ pub(super) async fn settings_api(
     let times = match crate::llm::parse_times(field("times")) {
         Ok(t) => t,
         Err(bad) => {
-            return Ok(redirect_err(
-                BACK,
-                &lang.tf("settings.invalid_time", &[("time", &bad)]),
-            ));
+            return Ok(redirect_err(BACK, &(lang.tr().settings_invalid_time)(&bad)));
         }
     };
     let enabled = values("enabled").any(|v| v == "1");
     if enabled && times.is_empty() {
-        return Ok(redirect_err(BACK, lang.t("settings.time_missing")));
+        return Ok(redirect_err(BACK, lang.tr().settings_time_missing));
     }
     let (has_claude, has_openai) = s.api.providers();
     let provider = match crate::llm::Provider::parse(field("provider")) {
@@ -329,7 +322,7 @@ pub(super) async fn settings_api(
     let openai_model = field("openai_model").trim();
     if enabled && has_openai && provider == crate::llm::Provider::OpenAi && openai_model.is_empty()
     {
-        return Ok(redirect_err(BACK, lang.t("settings.model_missing")));
+        return Ok(redirect_err(BACK, lang.tr().settings_model_missing));
     }
     let current = s.api.settings().await?;
     let settings = crate::llm::ApiSettings {
@@ -347,7 +340,7 @@ pub(super) async fn settings_api(
         lang: Some(Lang::parse(field("lang")).unwrap_or_default()),
     };
     settings.save(&s.db, s.cfg.timezone).await?;
-    Ok(redirect_ok(BACK, lang.t("settings.settings_saved")))
+    Ok(redirect_ok(BACK, lang.tr().settings_settings_saved))
 }
 
 pub(super) async fn settings_page(
@@ -379,12 +372,12 @@ pub(super) async fn settings_save(
         } else {
             return Ok(redirect_err(
                 "/settings",
-                &lang.tf("settings.invalid_value", &[("key", &key)]),
+                &(lang.tr().settings_invalid_value)(&key),
             ));
         }
     }
     s.poller.wake();
-    Ok(redirect_ok("/settings", lang.t("settings.settings_saved")))
+    Ok(redirect_ok("/settings", lang.tr().settings_settings_saved))
 }
 
 #[derive(Debug, Deserialize)]
@@ -403,14 +396,14 @@ pub(super) async fn settings_reader(
         db::greader::disable(&s.db).await?;
         return Ok(redirect_ok(
             "/settings#reader-api",
-            lang.t("settings.reader_disabled"),
+            lang.tr().settings_reader_disabled,
         ));
     }
     let user = f.user.trim();
     if user.is_empty() || user.chars().count() > 60 || user.contains(char::is_whitespace) {
         return Ok(redirect_err(
             "/settings#reader-api",
-            lang.t("settings.reader_user_invalid"),
+            lang.tr().settings_reader_user_invalid,
         ));
     }
     // Generated, so it is strong enough for a plain SHA-256 at rest.
@@ -418,7 +411,7 @@ pub(super) async fn settings_reader(
     db::greader::set_credentials(&s.db, user, &password).await?;
     tracing::info!("reader API password changed");
     let flash = Flash {
-        ok: Some(lang.t("settings.reader_password_generated").into()),
+        ok: Some(lang.tr().settings_reader_password_generated.into()),
         err: None,
     };
     let mut resp = settings_view(&s, lang, flash, Some(password)).await?;
@@ -441,7 +434,7 @@ pub(super) async fn feedback_delete(
     }
     Ok(redirect_ok(
         "/settings#feedback",
-        lang.t("settings.feedback_deleted"),
+        lang.tr().settings_feedback_deleted,
     ))
 }
 
@@ -461,13 +454,13 @@ pub(super) async fn client_revoke(
     if is_htmx(&headers) {
         return Ok(Html("").into_response());
     }
-    Ok(redirect_ok("/settings", lang.t("settings.client_revoked")))
+    Ok(redirect_ok("/settings", lang.tr().settings_client_revoked))
 }
 
 pub(super) async fn ack_all(State(s): State<AppState>, lang: Lang) -> AppResult<Response> {
     let n = s.digest.ack_all_manual().await?;
     Ok(redirect_ok(
         "/settings",
-        &lang.plural("settings.acked_manually", n as i64),
+        &(lang.tr().settings_acked_manually)(n as i64),
     ))
 }

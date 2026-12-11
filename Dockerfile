@@ -36,7 +36,6 @@ COPY templates ./templates
 COPY static ./static
 COPY src ./src
 # >>> project-specific
-COPY locales ./locales
 # <<< project-specific
 
 # The binary name comes from Cargo.toml, so the product name lives in one place.

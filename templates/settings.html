@@ -1,66 +1,66 @@
 {% extends "base.html" %}
 {% block content %}
-<div class="page-head"><h1>{{ t.get("nav_settings") }}</h1></div>
+<div class="page-head"><h1>{{ t.nav_settings }}</h1></div>
 {% include "_flash.html" %}
 
 <div class="card">
-  <h2>{{ t.get("fetch_and_digest") }}</h2>
+  <h2>{{ t.fetch_and_digest }}</h2>
   <form method="post" action="/settings">
     <div class="form-row">
-      <label for="digest_preferences">{{ t.get("preferences_label") }}</label>
-      <textarea id="digest_preferences" name="digest_preferences" rows="4" maxlength="{{ max_preferences }}" placeholder="{{ t.get("preferences_placeholder") }}">{{ preferences }}</textarea>
-      <div class="hint">{{ t.get("preferences_hint") }}</div>
+      <label for="digest_preferences">{{ t.preferences_label }}</label>
+      <textarea id="digest_preferences" name="digest_preferences" rows="4" maxlength="{{ max_preferences }}" placeholder="{{ t.preferences_placeholder }}">{{ preferences }}</textarea>
+      <div class="hint">{{ t.preferences_hint }}</div>
     </div>
     <div class="form-row">
       <input type="hidden" name="skip_read" value="0">
-      <label class="check"><input type="checkbox" name="skip_read" value="1" {% if skip_read %}checked{% endif %}> {{ t.get("skip_read_label") }}</label>
-      <div class="hint">{{ t.get("skip_read_hint") }}</div>
+      <label class="check"><input type="checkbox" name="skip_read" value="1" {% if skip_read %}checked{% endif %}> {{ t.skip_read_label }}</label>
+      <div class="hint">{{ t.skip_read_hint }}</div>
     </div>
     <div class="form-row">
       <input type="hidden" name="read_on_ack" value="0">
-      <label class="check"><input type="checkbox" name="read_on_ack" value="1" {% if read_on_ack %}checked{% endif %}> {{ t.get("read_on_ack_label") }}</label>
-      <div class="hint">{{ t.get("read_on_ack_hint") }}</div>
+      <label class="check"><input type="checkbox" name="read_on_ack" value="1" {% if read_on_ack %}checked{% endif %}> {{ t.read_on_ack_label }}</label>
+      <div class="hint">{{ t.read_on_ack_hint }}</div>
     </div>
     <div class="form-row">
       <input type="hidden" name="full_text" value="0">
-      <label class="check"><input type="checkbox" name="full_text" value="1" {% if full_text %}checked{% endif %}> {{ t.get("full_text_label") }}</label>
-      <div class="hint">{{ t.get("full_text_hint") }}</div>
+      <label class="check"><input type="checkbox" name="full_text" value="1" {% if full_text %}checked{% endif %}> {{ t.full_text_label }}</label>
+      <div class="hint">{{ t.full_text_hint }}</div>
     </div>
     <div class="form-row">
       <input type="hidden" name="page_images" value="0">
-      <label class="check"><input type="checkbox" name="page_images" value="1" {% if page_images %}checked{% endif %}> {{ t.get("page_images_label") }}</label>
-      <div class="hint">{{ t.get("page_images_hint") }}</div>
+      <label class="check"><input type="checkbox" name="page_images" value="1" {% if page_images %}checked{% endif %}> {{ t.page_images_label }}</label>
+      <div class="hint">{{ t.page_images_hint }}</div>
     </div>
     <div class="form-grid">
       {% for s in settings %}
       <div>
         <label for="{{ s.key }}">{{ s.label }}</label>
         <input id="{{ s.key }}" name="{{ s.key }}" type="number" min="{{ s.min }}" max="{{ s.max }}" value="{{ s.value }}">
-        <div class="hint">{{ s.hint }} {{ t.get("default_value") }}: {{ s.default }} ({{ t.get("empty_is_default") }}).</div>
+        <div class="hint">{{ s.hint }} {{ t.default_value }}: {{ s.default }} ({{ t.empty_is_default }}).</div>
       </div>
       {% endfor %}
     </div>
-    <div class="form-actions"><button class="primary" type="submit">{{ t.get("save") }}</button></div>
+    <div class="form-actions"><button class="primary" type="submit">{{ t.save }}</button></div>
   </form>
 </div>
 
 <div class="card" id="api-digest">
-  <h2>{{ t.get("api_digest") }}</h2>
-  <p>{{ t.get("api_digest_intro") }}</p>
+  <h2>{{ t.api_digest }}</h2>
+  <p>{{ t.api_digest_intro }}</p>
   {% if api_configured %}
   <form method="post" action="/settings/api">
     <div class="form-row">
       <input type="hidden" name="enabled" value="0">
-      <label class="check"><input type="checkbox" name="enabled" value="1" {% if api_enabled %}checked{% endif %}> {{ t.get("api_enabled_label") }}</label>
+      <label class="check"><input type="checkbox" name="enabled" value="1" {% if api_enabled %}checked{% endif %}> {{ t.api_enabled_label }}</label>
     </div>
     <div class="form-grid">
       <div>
-        <label for="api-times">{{ t.get("api_times_label") }}</label>
+        <label for="api-times">{{ t.api_times_label }}</label>
         <input id="api-times" name="times" type="text" value="{{ api_times }}" placeholder="07:00, 18:00" maxlength="200" autocomplete="off">
-        <div class="hint">{{ t.get("api_times_hint") }}</div>
+        <div class="hint">{{ t.api_times_hint }}</div>
       </div>
       <div>
-        <label for="api-lang">{{ t.get("api_lang_label") }}</label>
+        <label for="api-lang">{{ t.api_lang_label }}</label>
         <select id="api-lang" name="lang">
           <option value="de" {% if api_lang == "de" %}selected{% endif %}>Deutsch</option>
           <option value="en" {% if api_lang == "en" %}selected{% endif %}>English</option>
@@ -69,9 +69,9 @@
     </div>
     {% if api_has_claude && api_has_openai %}
     <div class="form-row">
-      <label>{{ t.get("api_provider_label") }}</label>
-      <label class="check"><input type="radio" name="provider" value="anthropic" {% if api_provider == "anthropic" %}checked{% endif %}> {{ t.get("api_provider_claude") }}</label>
-      <label class="check"><input type="radio" name="provider" value="openai" {% if api_provider == "openai" %}checked{% endif %}> {{ t.get("api_provider_openai") }}</label>
+      <label>{{ t.api_provider_label }}</label>
+      <label class="check"><input type="radio" name="provider" value="anthropic" {% if api_provider == "anthropic" %}checked{% endif %}> {{ t.api_provider_claude }}</label>
+      <label class="check"><input type="radio" name="provider" value="openai" {% if api_provider == "openai" %}checked{% endif %}> {{ t.api_provider_openai }}</label>
     </div>
     {% else if api_has_claude %}
     <input type="hidden" name="provider" value="anthropic">
@@ -81,47 +81,47 @@
     <div class="form-grid">
       {% if api_has_claude %}
       <div>
-        <label for="api-model">{{ t.get("api_model_label") }}{% if api_has_openai %} ({{ t.get("api_provider_claude") }}){% endif %}</label>
+        <label for="api-model">{{ t.api_model_label }}{% if api_has_openai %} ({{ t.api_provider_claude }}){% endif %}</label>
         <select id="api-model" name="model">
           {% for m in api_models %}<option value="{{ m.id }}" {% if m.selected %}selected{% endif %}>{{ m.label }}</option>{% endfor %}
         </select>
-        <div class="hint">{{ t.get("api_model_hint") }}</div>
+        <div class="hint">{{ t.api_model_hint }}</div>
       </div>
       {% endif %}
       {% if api_has_openai %}
       <div>
-        <label for="api-openai-model">{{ t.get("api_model_label") }}{% if api_has_claude %} ({{ t.get("api_provider_openai") }}){% endif %}</label>
+        <label for="api-openai-model">{{ t.api_model_label }}{% if api_has_claude %} ({{ t.api_provider_openai }}){% endif %}</label>
         <input id="api-openai-model" name="openai_model" type="text" value="{{ api_openai_model }}" placeholder="gpt-5-mini, llama3.3, …" maxlength="100" autocomplete="off">
-        <div class="hint">{{ t.get("api_openai_model_hint") }} <code class="mono break">{{ api_openai_base }}</code></div>
+        <div class="hint">{{ t.api_openai_model_hint }} <code class="mono break">{{ api_openai_base }}</code></div>
       </div>
       {% endif %}
     </div>
-    <div class="form-actions"><button class="primary" type="submit">{{ t.get("save") }}</button></div>
+    <div class="form-actions"><button class="primary" type="submit">{{ t.save }}</button></div>
   </form>
   {% else %}
-  <p class="muted">{{ t.get("api_key_missing") }}</p>
+  <p class="muted">{{ t.api_key_missing }}</p>
   {% endif %}
 </div>
 
 <div class="card" id="push">
-  <h2>{{ t.get("push_title") }}</h2>
-  <p>{{ t.get("push_intro") }}</p>
+  <h2>{{ t.push_title }}</h2>
+  <p>{{ t.push_intro }}</p>
   {% if !push_secure %}
-  <p class="muted">{{ t.get("push_needs_https") }}</p>
+  <p class="muted">{{ t.push_needs_https }}</p>
   {% else if !push_key.is_empty() %}
   <div id="push-box" data-key="{{ push_key }}">
-    <p id="push-unsupported" class="muted" hidden>{{ t.get("push_unsupported") }}</p>
-    <p id="push-denied" class="muted" hidden>{{ t.get("push_denied") }}</p>
-    <p id="push-active" class="push-active" hidden>✓ {{ t.get("push_active_here") }}</p>
+    <p id="push-unsupported" class="muted" hidden>{{ t.push_unsupported }}</p>
+    <p id="push-denied" class="muted" hidden>{{ t.push_denied }}</p>
+    <p id="push-active" class="push-active" hidden>✓ {{ t.push_active_here }}</p>
     <div class="form-actions">
-      <button type="button" class="primary" id="push-on" hidden>{{ t.get("push_enable") }}</button>
-      <button type="button" id="push-off" hidden>{{ t.get("push_disable") }}</button>
+      <button type="button" class="primary" id="push-on" hidden>{{ t.push_enable }}</button>
+      <button type="button" id="push-off" hidden>{{ t.push_disable }}</button>
     </div>
   </div>
   {% endif %}
-  <h3 class="mt">{{ t.get("push_devices") }}</h3>
+  <h3 class="mt">{{ t.push_devices }}</h3>
   {% if push_devices.is_empty() %}
-  <p class="muted">{{ t.get("push_none") }}</p>
+  <p class="muted">{{ t.push_none }}</p>
   {% else %}
   <ul class="list compact push-list">
     {% for d in push_devices %}
@@ -131,33 +131,33 @@
         <div class="small {% if d.failing %}text-danger{% else %}muted{% endif %} break">{{ d.since }}{% if !d.status.is_empty() %} · {{ d.status }}{% endif %}</div>
       </div>
       <form method="post" action="/push/{{ d.id }}/delete" hx-post="/push/{{ d.id }}/delete" hx-target="closest li" hx-swap="outerHTML">
-        <button class="sm" type="submit">{{ t.get("push_remove") }}</button>
+        <button class="sm" type="submit">{{ t.push_remove }}</button>
       </form>
     </li>
     {% endfor %}
   </ul>
   <form method="post" action="/push/test" class="form-actions">
-    <button type="submit">{{ t.get("push_test") }}</button>
+    <button type="submit">{{ t.push_test }}</button>
   </form>
   {% endif %}
 </div>
 
 <div class="card" id="feedback">
-  <h2>{{ t.get("feedback_title") }}</h2>
-  <p>{{ t.get("feedback_intro") }}</p>
+  <h2>{{ t.feedback_title }}</h2>
+  <p>{{ t.feedback_intro }}</p>
   {% if feedback.is_empty() %}
-  <p class="muted">{{ t.get("feedback_empty") }}</p>
+  <p class="muted">{{ t.feedback_empty }}</p>
   {% else %}
   <ul class="list compact feedback-list">
     {% for f in feedback %}
     <li>
-      <span class="badge {% if f.more %}ok{% else %}danger{% endif %}">{% if f.more %}{{ t.get("feedback_more") }}{% else %}{{ t.get("feedback_less") }}{% endif %}</span>
+      <span class="badge {% if f.more %}ok{% else %}danger{% endif %}">{% if f.more %}{{ t.feedback_more }}{% else %}{{ t.feedback_less }}{% endif %}</span>
       <div class="grow">
         <a href="{{ f.link }}">{{ f.headline }}</a>
         <div class="muted small">{{ f.topic }} · {{ f.when }}</div>
       </div>
       <form method="post" action="/feedback/{{ f.id }}/delete" hx-post="/feedback/{{ f.id }}/delete" hx-target="closest li" hx-swap="outerHTML">
-        <button class="sm" type="submit" title="{{ t.get("delete") }}" aria-label="{{ t.get("delete") }}">✕</button>
+        <button class="sm" type="submit" title="{{ t.delete }}" aria-label="{{ t.delete }}">✕</button>
       </form>
     </li>
     {% endfor %}
@@ -167,72 +167,72 @@
 </div>
 
 <div class="card" id="login">
-  <h2>{{ t.get("login_section") }}</h2>
+  <h2>{{ t.login_section }}</h2>
   {% if login_enabled %}
-  <p class="small">{{ t.get("active_sessions") }}: <strong>{{ login_sessions }}</strong></p>
+  <p class="small">{{ t.active_sessions }}: <strong>{{ login_sessions }}</strong></p>
   <form method="post" action="/settings/password">
     <input type="text" name="username" value="oxwire" autocomplete="username" hidden>
     <div class="form-grid">
       <div>
-        <label for="pw-current">{{ t.get("current_password") }}</label>
+        <label for="pw-current">{{ t.current_password }}</label>
         <input id="pw-current" name="current" type="password" required autocomplete="current-password">
       </div>
       <div>
-        <label for="pw-new">{{ t.get("new_login_password") }}</label>
+        <label for="pw-new">{{ t.new_login_password }}</label>
         <input id="pw-new" name="password" type="password" required minlength="{{ min_password_len }}" autocomplete="new-password">
       </div>
       <div>
-        <label for="pw-new2">{{ t.get("repeat_password") }}</label>
+        <label for="pw-new2">{{ t.repeat_password }}</label>
         <input id="pw-new2" name="password2" type="password" required minlength="{{ min_password_len }}" autocomplete="new-password">
       </div>
     </div>
-    <div class="form-actions"><button class="primary" type="submit">{{ t.get("change_password") }}</button></div>
+    <div class="form-actions"><button class="primary" type="submit">{{ t.change_password }}</button></div>
   </form>
   <div class="form-actions mt">
-    <form method="post" action="/settings/sessions/revoke"><button type="submit" {% if login_sessions < 2 %}disabled{% endif %}>{{ t.get("logout_others") }}</button></form>
+    <form method="post" action="/settings/sessions/revoke"><button type="submit" {% if login_sessions < 2 %}disabled{% endif %}>{{ t.logout_others }}</button></form>
   </div>
-  <p class="hint">{{ t.get("forgot_password_hint") }}</p>
+  <p class="hint">{{ t.forgot_password_hint }}</p>
   {% else %}
-  <p class="muted">{{ t.get("login_proxy_hint") }}</p>
+  <p class="muted">{{ t.login_proxy_hint }}</p>
   {% endif %}
 </div>
 
 <div class="card" id="reader-api">
-  <h2>{{ t.get("reader_apps") }}</h2>
-  <p>{{ t.get("reader_apps_intro") }}</p>
+  <h2>{{ t.reader_apps }}</h2>
+  <p>{{ t.reader_apps_intro }}</p>
   <table class="small kv">
-    <tr><th>{{ t.get("server_url") }}</th><td><code class="mono break">{{ greader_url }}</code></td></tr>
-    <tr><th>{{ t.get("username") }}</th><td><code class="mono">{{ greader_user }}</code></td></tr>
-    <tr><th>{{ t.get("password") }}</th><td>
-      {% if let Some(pw) = new_password %}<code class="mono big break">{{ pw }}</code><div class="hint">{{ t.get("password_shown_once") }}</div>
-      {% else if greader_enabled %}{{ t.get("password_set") }}{% else %}<span class="muted">{{ t.get("password_not_set") }}</span>{% endif %}
+    <tr><th>{{ t.server_url }}</th><td><code class="mono break">{{ greader_url }}</code></td></tr>
+    <tr><th>{{ t.username }}</th><td><code class="mono">{{ greader_user }}</code></td></tr>
+    <tr><th>{{ t.password }}</th><td>
+      {% if let Some(pw) = new_password %}<code class="mono big break">{{ pw }}</code><div class="hint">{{ t.password_shown_once }}</div>
+      {% else if greader_enabled %}{{ t.password_set }}{% else %}<span class="muted">{{ t.password_not_set }}</span>{% endif %}
     </td></tr>
-    <tr><th>{{ t.get("signed_in_apps") }}</th><td>{{ greader_sessions }}</td></tr>
+    <tr><th>{{ t.signed_in_apps }}</th><td>{{ greader_sessions }}</td></tr>
   </table>
   <form method="post" action="/settings/reader" class="form-actions mt">
-    <input name="user" type="text" value="{{ greader_user }}" aria-label="{{ t.get("username") }}" class="w-auto" maxlength="60" required>
-    <button class="primary" type="submit" name="action" value="password">{% if greader_enabled %}{{ t.get("new_password") }}{% else %}{{ t.get("enable_reader_api") }}{% endif %}</button>
+    <input name="user" type="text" value="{{ greader_user }}" aria-label="{{ t.username }}" class="w-auto" maxlength="60" required>
+    <button class="primary" type="submit" name="action" value="password">{% if greader_enabled %}{{ t.new_password }}{% else %}{{ t.enable_reader_api }}{% endif %}</button>
     {% if greader_enabled %}
-    <button class="danger" type="submit" name="action" value="disable" formnovalidate>{{ t.get("disable_reader_api") }}</button>
+    <button class="danger" type="submit" name="action" value="disable" formnovalidate>{{ t.disable_reader_api }}</button>
     {% endif %}
   </form>
-  <p class="hint">{{ t.get("reader_apps_hint") }}</p>
+  <p class="hint">{{ t.reader_apps_hint }}</p>
 </div>
 
 <div class="card">
-  <h2>{{ t.get("mcp_connector") }}</h2>
-  <p>{{ t.get("mcp_url_intro") }}</p>
+  <h2>{{ t.mcp_connector }}</h2>
+  <p>{{ t.mcp_url_intro }}</p>
   <p><code class="mono break big">{{ mcp_url }}</code></p>
-  <p class="muted small">{{ t.get("mcp_auth_hint") }}
-    {% if static_token %}{{ t.get("mcp_static_token_active") }}{% endif %}</p>
+  <p class="muted small">{{ t.mcp_auth_hint }}
+    {% if static_token %}{{ t.mcp_static_token_active }}{% endif %}</p>
 
-  <h3 class="mt">{{ t.get("connected_clients") }}</h3>
+  <h3 class="mt">{{ t.connected_clients }}</h3>
   {% if clients.is_empty() %}
-    <p class="muted">{{ t.get("no_clients") }}</p>
+    <p class="muted">{{ t.no_clients }}</p>
   {% else %}
   <div class="table-wrap">
     <table>
-      <thead><tr><th>Client</th><th class="hide-sm">{{ t.get("connected_since") }}</th><th>{{ t.get("last_active") }}</th><th></th></tr></thead>
+      <thead><tr><th>Client</th><th class="hide-sm">{{ t.connected_since }}</th><th>{{ t.last_active }}</th><th></th></tr></thead>
       <tbody>
       {% for c in clients %}
       <tr>
@@ -243,7 +243,7 @@
           <form method="post" action="/settings/clients/revoke" hx-post="/settings/clients/revoke" hx-target="closest tr" hx-swap="outerHTML"
                 hx-confirm="{{ c.revoke_confirm }}">
             <input type="hidden" name="client_id" value="{{ c.client_id }}">
-            <button class="sm danger" type="submit">{{ t.get("disconnect") }}</button>
+            <button class="sm danger" type="submit">{{ t.disconnect }}</button>
           </form>
         </td>
       </tr>
@@ -255,40 +255,40 @@
 </div>
 
 <div class="card">
-  <h2>{{ t.get("atom_title") }}</h2>
+  <h2>{{ t.atom_title }}</h2>
   {% if let Some(u) = atom_url %}
-    <p>{{ t.get("atom_intro") }}</p>
+    <p>{{ t.atom_intro }}</p>
     <p><code class="mono break">{{ u }}</code></p>
-    <p class="hint">{{ t.get("atom_secret_hint") }}</p>
+    <p class="hint">{{ t.atom_secret_hint }}</p>
   {% else %}
-    <p class="muted">{{ t.get("atom_disabled") }}</p>
+    <p class="muted">{{ t.atom_disabled }}</p>
   {% endif %}
 </div>
 
 <div class="card">
-  <h2>{{ t.get("language") }}</h2>
+  <h2>{{ t.language }}</h2>
   <div class="form-actions">
     <a class="btn {% if lang.code() == "de" %}primary{% endif %}" href="/lang/de">Deutsch</a>
     <a class="btn {% if lang.code() == "en" %}primary{% endif %}" href="/lang/en">English</a>
   </div>
-  <p class="hint">{{ t.get("language_hint") }}</p>
+  <p class="hint">{{ t.language_hint }}</p>
 </div>
 
 <div class="card">
-  <h2>{{ t.get("appearance") }}</h2>
+  <h2>{{ t.appearance }}</h2>
   <div class="form-actions">
-    <button class="btn" type="button" data-theme-choice="system"><svg class="icon-auto" viewBox="0 0 16 16" aria-hidden="true"><circle cx="8" cy="8" r="6.25" fill="none" stroke="currentColor" stroke-width="1.5"/><path d="M8 1.75a6.25 6.25 0 0 0 0 12.5z" fill="currentColor"/></svg> {{ t.get("theme_system") }}</button>
-    <button class="btn" type="button" data-theme-choice="light">☀︎ {{ t.get("theme_light") }}</button>
-    <button class="btn" type="button" data-theme-choice="dark">☾ {{ t.get("theme_dark") }}</button>
+    <button class="btn" type="button" data-theme-choice="system"><svg class="icon-auto" viewBox="0 0 16 16" aria-hidden="true"><circle cx="8" cy="8" r="6.25" fill="none" stroke="currentColor" stroke-width="1.5"/><path d="M8 1.75a6.25 6.25 0 0 0 0 12.5z" fill="currentColor"/></svg> {{ t.theme_system }}</button>
+    <button class="btn" type="button" data-theme-choice="light">☀︎ {{ t.theme_light }}</button>
+    <button class="btn" type="button" data-theme-choice="dark">☾ {{ t.theme_dark }}</button>
   </div>
-  <p class="hint">{{ t.get("appearance_hint") }}</p>
+  <p class="hint">{{ t.appearance_hint }}</p>
 </div>
 
 <div class="card danger">
-  <h2>{{ t.get("maintenance") }}</h2>
+  <h2>{{ t.maintenance }}</h2>
   <p class="small">{{ ack_all_text }}</p>
   <form method="post" action="/settings/ack-all" hx-post="/settings/ack-all" hx-confirm="{{ ack_all_confirm }}" hx-target="body">
-    <button class="danger" type="submit" {% if open == 0 %}disabled{% endif %}>{{ t.get("ack_all") }}</button>
+    <button class="danger" type="submit" {% if open == 0 %}disabled{% endif %}>{{ t.ack_all }}</button>
   </form>
 </div>
 {% endblock %}

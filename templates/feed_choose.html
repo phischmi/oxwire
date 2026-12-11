@@ -15,11 +15,11 @@
         <input type="hidden" name="custom_title" value="{{ custom_title }}">
         <input type="hidden" name="topic_id" value="{{ topic_id }}">
         <input type="hidden" name="direct" value="1">
-        <button class="primary sm" type="submit">{{ t.get("subscribe") }}</button>
+        <button class="primary sm" type="submit">{{ t.subscribe }}</button>
       </form>
     </li>
     {% endfor %}
   </ul>
-  <div class="form-actions mt"><a class="btn ghost" href="/feeds">← {{ t.get("nav_feeds") }}</a></div>
+  <div class="form-actions mt"><a class="btn ghost" href="/feeds">← {{ t.nav_feeds }}</a></div>
 </div>
 {% endblock %}

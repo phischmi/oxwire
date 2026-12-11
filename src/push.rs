@@ -379,7 +379,7 @@ impl Pusher {
             let title = crate::digest::digest_title(doc.as_ref(), lang, d.created_at);
             if count > 1 {
                 return Message {
-                    title: lang.tf("push.new_digests", &[("n", &count)]),
+                    title: (lang.tr().push_new_digests)(&count),
                     body: title,
                     url: "/digests".into(),
                     tag: "digest".into(),
@@ -390,7 +390,7 @@ impl Pusher {
             let body = match (&intro, stories) {
                 (Some(i), _) => shorten(i, 180),
                 (None, 0) => fallback.clone(),
-                (None, n) => format!("{} · {topics}", lang.plural("push.stories", n as i64)),
+                (None, n) => format!("{} · {topics}", (lang.tr().push_stories)(n as i64)),
             };
             Message {
                 title,

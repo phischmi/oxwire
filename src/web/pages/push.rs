@@ -22,7 +22,7 @@ pub(super) async fn push_devices(s: &AppState, lang: Lang) -> AppResult<Vec<Push
             failing: d.fail_count > 0,
             status: match (&d.last_error, d.last_ok_at) {
                 (Some(e), _) => e.clone(),
-                (None, Some(t)) => lang.tf("push.last_delivered", &[("ago", &lang.ago(t, now))]),
+                (None, Some(t)) => (lang.tr().push_last_delivered)(&lang.ago(t, now)),
                 (None, None) => String::new(),
             },
         })
@@ -141,7 +141,7 @@ pub(super) async fn push_delete(
     if is_htmx(&headers) {
         return Ok(Html("").into_response());
     }
-    Ok(redirect_ok("/settings#push", lang.t("push.device_removed")))
+    Ok(redirect_ok("/settings#push", lang.tr().push_device_removed))
 }
 
 pub(super) async fn push_test(State(s): State<AppState>, lang: Lang) -> AppResult<Response> {
@@ -149,18 +149,18 @@ pub(super) async fn push_test(State(s): State<AppState>, lang: Lang) -> AppResul
         .push
         .send_all(|l| crate::push::Message {
             title: "oxwire".into(),
-            body: l.t("push.test_message").into(),
+            body: l.tr().push_test_message.into(),
             url: "/settings#push".into(),
             tag: "test".into(),
         })
         .await?;
     let msg = {
-        let mut m = lang.plural("push.test_sent", r.sent as i64);
+        let mut m = (lang.tr().push_test_sent)(r.sent as i64);
         if r.failed > 0 {
-            m.push_str(&lang.tf("push.test_failed", &[("n", &r.failed)]));
+            m.push_str(&(lang.tr().push_test_failed)(&r.failed));
         }
         if r.removed > 0 {
-            m.push_str(&lang.tf("push.test_removed", &[("n", &r.removed)]));
+            m.push_str(&(lang.tr().push_test_removed)(&r.removed));
         }
         m.push('.');
         m

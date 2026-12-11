@@ -5,7 +5,7 @@ use super::*;
 #[derive(Template)]
 #[template(path = "dashboard.html")]
 pub(super) struct DashboardPage {
-    t: Tr,
+    t: &'static Tr,
     lang: Lang,
     title: String,
     nav: &'static str,
@@ -51,22 +51,22 @@ async fn api_card(s: &AppState, lang: Lang, now: i64) -> AppResult<Option<ApiCar
         .then(|| crate::llm::next_run(local_now, &st.times))
         .flatten();
     let (headline, headline_sub) = match (running, next) {
-        (true, _) => (lang.t("api_running").to_string(), String::new()),
+        (true, _) => (lang.tr().api_running.to_string(), String::new()),
         (false, Some(n)) => (
             format!(
                 "{} {}",
                 if n.date_naive() == local_now.date_naive() {
-                    lang.t("dashboard.today")
+                    lang.tr().dashboard_today
                 } else {
-                    lang.t("dashboard.tomorrow")
+                    lang.tr().dashboard_tomorrow
                 },
                 n.format("%H:%M")
             ),
-            lang.t("dashboard.next_run").into(),
+            lang.tr().dashboard_next_run.into(),
         ),
         (false, None) => (
-            lang.t("dashboard.off").into(),
-            lang.t("dashboard.switch_on_in_settings").into(),
+            lang.tr().dashboard_off.into(),
+            lang.tr().dashboard_switch_on_in_settings.into(),
         ),
     };
 
@@ -74,23 +74,23 @@ async fn api_card(s: &AppState, lang: Lang, now: i64) -> AppResult<Option<ApiCar
     let mut class = "";
     let mut error = None;
     let last = match &last_run {
-        None => lang.t("dashboard.no_run_yet").to_string(),
+        None => lang.tr().dashboard_no_run_yet.to_string(),
         Some(r) => {
             let when = lang.ago(r.started_at, now);
             let what = match r.status.as_str() {
-                "running" => lang.t("dashboard.running").to_string(),
-                "empty" => lang.t("dashboard.nothing_pending").to_string(),
+                "running" => lang.tr().dashboard_running.to_string(),
+                "empty" => lang.tr().dashboard_nothing_pending.to_string(),
                 "error" => {
                     class = "danger";
                     error = r.error.clone();
-                    lang.t("dashboard.failed").to_string()
+                    lang.tr().dashboard_failed.to_string()
                 }
                 _ => {
                     class = "ok";
-                    lang.plural("dashboard.digests", r.digests)
+                    (lang.tr().dashboard_digests)(r.digests)
                 }
             };
-            lang.tf("dashboard.last_run", &[("when", &when), ("what", &what)])
+            (lang.tr().dashboard_last_run)(&when, &what)
         }
     };
 
@@ -118,16 +118,16 @@ async fn api_card(s: &AppState, lang: Lang, now: i64) -> AppResult<Option<ApiCar
         parts.push(format!(
             "{} {}",
             super::settings::money(lang, usd),
-            lang.t("dashboard.estimated")
+            lang.tr().dashboard_estimated
         ));
     }
     if tokens > 0 {
         parts.push(format!("{} Tokens", group_thousands(tokens, lang)));
     }
-    let runs = lang.plural("dashboard.runs", runs as i64);
+    let runs = (lang.tr().dashboard_runs)(runs as i64);
     let month = format!(
         "{}: {} · {runs}",
-        lang.t("dashboard.this_month"),
+        lang.tr().dashboard_this_month,
         parts.join(" + ")
     );
     Ok(Some(ApiCardVm {
@@ -143,7 +143,7 @@ async fn api_card(s: &AppState, lang: Lang, now: i64) -> AppResult<Option<ApiCar
 
 /// 1234567 → "1.234.567" / "1,234,567"
 fn group_thousands(n: i64, lang: Lang) -> String {
-    let sep = lang.t("number.thousands_sep");
+    let sep = lang.tr().number_thousands_sep;
     let digits = n.abs().to_string();
     let mut out = String::new();
     for (i, c) in digits.chars().enumerate() {
@@ -157,15 +157,15 @@ fn group_thousands(n: i64, lang: Lang) -> String {
 
 pub(super) async fn api_digest_run(State(s): State<AppState>, lang: Lang) -> AppResult<Response> {
     if !s.api.configured() {
-        return Ok(redirect_err("/", lang.t("dashboard.no_api_set_up")));
+        return Ok(redirect_err("/", lang.tr().dashboard_no_api_set_up));
     }
     if !s.api.spawn_manual() {
         return Ok(redirect_err(
             "/",
-            lang.t("dashboard.digest_already_running"),
+            lang.tr().dashboard_digest_already_running,
         ));
     }
-    Ok(redirect_ok("/", lang.t("dashboard.digest_started")))
+    Ok(redirect_ok("/", lang.tr().dashboard_digest_started))
 }
 
 pub(super) async fn dashboard(
@@ -179,8 +179,8 @@ pub(super) async fn dashboard(
     let stale = settings.stale_ack_hours * 3600;
 
     let (ack_class, ack_headline) = match st.last_ack {
-        None if st.open == 0 => ("", lang.t("dashboard.none_yet").to_string()),
-        None => ("danger", lang.t("dashboard.never").to_string()),
+        None if st.open == 0 => ("", lang.tr().dashboard_none_yet.to_string()),
+        None => ("danger", lang.tr().dashboard_never.to_string()),
         Some(t) => {
             let age = now - t;
             let class = if age < stale || st.open == 0 {
@@ -220,28 +220,28 @@ pub(super) async fn dashboard(
         .map(|d| (d.id, lang.ago(d.created_at, now), d.preview(280)));
     let iv = settings.poll_interval_min;
     let feeds_sub = match failing.len() {
-        0 => lang.tf("dashboard.feeds_healthy", &[("interval", &iv)]),
-        n => lang.tf("dashboard.feeds_failing", &[("n", &n), ("interval", &iv)]),
+        0 => (lang.tr().dashboard_feeds_healthy)(&iv),
+        n => (lang.tr().dashboard_feeds_failing)(&n, &iv),
     };
     let h = settings.stale_ack_hours;
 
     render(&DashboardPage {
         t: lang.tr(),
         lang,
-        title: lang.t("nav_dashboard").into(),
+        title: lang.tr().nav_dashboard.into(),
         nav: "dashboard",
         flash,
         open: st.open,
         unread: db::articles::count_unread(&s.db).await?,
         oldest_open: match st.oldest_open {
-            Some(t) => lang.tf("dashboard.oldest", &[("ago", &lang.ago(t, now))]),
-            None => lang.t("dashboard.all_done").into(),
+            Some(t) => (lang.tr().dashboard_oldest)(&lang.ago(t, now)),
+            None => lang.tr().dashboard_all_done.into(),
         },
         ack_class,
         ack_headline,
         ack_abs: lang.opt_datetime(st.last_ack),
         last_pending_call: lang.opt_ago(st.last_pending_call, now),
-        stale_warning: lang.tf("dashboard.stale_warning", &[("hours", &h)]),
+        stale_warning: (lang.tr().dashboard_stale_warning)(&h),
         feed_count,
         feeds_sub,
         failing,
@@ -263,9 +263,9 @@ pub(super) async fn poll_all(
     if is_htmx(&headers) {
         return Ok(Html(format!(
             "<span class=\"badge ok\">{}</span>",
-            lang.t("dashboard.fetch_started")
+            lang.tr().dashboard_fetch_started
         ))
         .into_response());
     }
-    Ok(redirect_ok("/", lang.t("dashboard.fetching_all_feeds")))
+    Ok(redirect_ok("/", lang.tr().dashboard_fetching_all_feeds))
 }

@@ -11,8 +11,7 @@ use axum::{
 use serde::Deserialize;
 
 use super::{
-    i18n::{Lang, referer_path},
-    tr::Tr,
+    i18n::{Lang, Tr, referer_path},
     views,
 };
 use crate::{
@@ -137,9 +136,9 @@ fn opt_id(s: &Option<String>) -> Option<i64> {
 }
 
 fn valid_feed_url(raw: &str, lang: Lang) -> Result<String, String> {
-    let u = url::Url::parse(raw.trim()).map_err(|_| lang.t("common.invalid_url").to_string())?;
+    let u = url::Url::parse(raw.trim()).map_err(|_| lang.tr().common_invalid_url.to_string())?;
     if !matches!(u.scheme(), "http" | "https") {
-        return Err(lang.t("common.only_http").into());
+        return Err(lang.tr().common_only_http.into());
     }
     Ok(u.to_string())
 }
@@ -170,7 +169,7 @@ impl FeedVm {
         let name = f.display_name().to_string();
         Self {
             id: f.id,
-            delete_confirm: lang.tf("feeds.delete_confirm", &[("name", &name)]),
+            delete_confirm: (lang.tr().feeds_delete_confirm)(&name),
             name,
             url: f.url.clone(),
             site_url: f.site_url.clone(),
@@ -215,13 +214,13 @@ pub struct ArticleVm {
 
 fn ack_reason(r: Option<&str>, filtered: bool, lang: Lang) -> String {
     if filtered {
-        return lang.t("common.filtered").into();
+        return lang.tr().common_filtered.into();
     }
     match r {
         Some("batch") => "Digest",
-        Some("auto_expired") => lang.t("common.auto_ack"),
-        Some("initial_import") => lang.t("common.initial_import"),
-        Some("manual") => lang.t("common.acknowledged_manually"),
+        Some("auto_expired") => lang.tr().common_auto_ack,
+        Some("initial_import") => lang.tr().common_initial_import,
+        Some("manual") => lang.tr().common_acknowledged_manually,
         _ => "",
     }
     .to_string()
@@ -251,6 +250,6 @@ impl ArticleVm {
 #[derive(Template)]
 #[template(path = "article_item.html")]
 struct ArticleItem {
-    t: Tr,
+    t: &'static Tr,
     a: ArticleVm,
 }

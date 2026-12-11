@@ -7,59 +7,59 @@
 {% include "_flash.html" %}
 
 <div class="tabs" role="tablist">
-  <a role="tab" href="{{ self.view_link("unread") }}" {% if view == "unread" %}class="active" aria-selected="true"{% endif %}>{{ t.get("unread") }}</a>
-  <a role="tab" href="{{ self.view_link("all") }}" {% if view == "all" %}class="active" aria-selected="true"{% endif %}>{{ t.get("all") }}</a>
-  <a role="tab" href="{{ self.view_link("starred") }}" {% if view == "starred" %}class="active" aria-selected="true"{% endif %}>★ {{ t.get("starred") }}</a>
+  <a role="tab" href="{{ self.view_link("unread") }}" {% if view == "unread" %}class="active" aria-selected="true"{% endif %}>{{ t.unread }}</a>
+  <a role="tab" href="{{ self.view_link("all") }}" {% if view == "all" %}class="active" aria-selected="true"{% endif %}>{{ t.all }}</a>
+  <a role="tab" href="{{ self.view_link("starred") }}" {% if view == "starred" %}class="active" aria-selected="true"{% endif %}>★ {{ t.starred }}</a>
 </div>
 
 <details class="card filters" {% if filters_active %}open{% endif %}>
-  <summary>{{ t.get("filter_search") }}</summary>
+  <summary>{{ t.filter_search }}</summary>
   <form method="get" action="/articles" class="form-grid mt-s">
     <input type="hidden" name="view" value="{{ view }}">
-    <div><label for="q">{{ t.get("search") }}</label><input id="q" name="q" type="search" value="{{ q }}" placeholder="{{ t.get("search_placeholder") }}"></div>
-    <div><label for="feed">{{ t.get("feed") }}</label>
+    <div><label for="q">{{ t.search }}</label><input id="q" name="q" type="search" value="{{ q }}" placeholder="{{ t.search_placeholder }}"></div>
+    <div><label for="feed">{{ t.feed }}</label>
       <select id="feed" name="feed">
-        <option value="">{{ t.get("all_feeds") }}</option>
+        <option value="">{{ t.all_feeds }}</option>
         {% for (id, name) in feeds %}<option value="{{ id }}" {% if self.feed_selected(id) %}selected{% endif %}>{{ name }}</option>{% endfor %}
       </select></div>
-    <div><label for="topic">{{ t.get("default_topic") }}</label>
+    <div><label for="topic">{{ t.default_topic }}</label>
       <select id="topic" name="topic">
-        <option value="">{{ t.get("all_topics") }}</option>
+        <option value="">{{ t.all_topics }}</option>
         {% for (id, name) in topics %}<option value="{{ id }}" {% if self.topic_selected(id) %}selected{% endif %}>{{ name }}</option>{% endfor %}
       </select></div>
-    <div><label for="status">{{ t.get("digest_status") }}</label>
+    <div><label for="status">{{ t.digest_status }}</label>
       <select id="status" name="status">
-        <option value="" {% if status.is_empty() %}selected{% endif %}>{{ t.get("any") }}</option>
-        <option value="open" {% if status == "open" %}selected{% endif %}>{{ t.get("status_open") }}</option>
-        <option value="acked" {% if status == "acked" %}selected{% endif %}>{{ t.get("status_acked") }}</option>
+        <option value="" {% if status.is_empty() %}selected{% endif %}>{{ t.any }}</option>
+        <option value="open" {% if status == "open" %}selected{% endif %}>{{ t.status_open }}</option>
+        <option value="acked" {% if status == "acked" %}selected{% endif %}>{{ t.status_acked }}</option>
       </select></div>
-    <div class="align-end form-actions"><button type="submit">{{ t.get("apply") }}</button>
-      {% if filters_active %}<a class="btn ghost" href="/articles?view={{ view }}">{{ t.get("reset") }}</a>{% endif %}</div>
+    <div class="align-end form-actions"><button type="submit">{{ t.apply }}</button>
+      {% if filters_active %}<a class="btn ghost" href="/articles?view={{ view }}">{{ t.reset }}</a>{% endif %}</div>
   </form>
-  {% if !q.is_empty() %}<p class="hint">{{ t.get("search_ignores_filters") }}</p>{% endif %}
+  {% if !q.is_empty() %}<p class="hint">{{ t.search_ignores_filters }}</p>{% endif %}
 </details>
 
 {% if view == "unread" && !articles.is_empty() && q.is_empty() %}
 <form method="post" action="/articles/mark-all-read" class="form-actions mb-s"
-      hx-post="/articles/mark-all-read" hx-confirm="{{ t.get("mark_all_read_confirm") }}">
+      hx-post="/articles/mark-all-read" hx-confirm="{{ t.mark_all_read_confirm }}">
   <input type="hidden" name="until" value="{{ until }}">
   {% if let Some(id) = feed %}<input type="hidden" name="feed" value="{{ id }}">{% endif %}
   {% if let Some(id) = topic %}<input type="hidden" name="topic" value="{{ id }}">{% endif %}
-  <button class="sm" type="submit" data-kb="mark-all">✓ {{ t.get("mark_all_read") }}</button>
+  <button class="sm" type="submit" data-kb="mark-all">✓ {{ t.mark_all_read }}</button>
 </form>
 {% endif %}
 
 <div class="card">
   {% if articles.is_empty() %}
-    <p class="muted">{% if view == "unread" && q.is_empty() %}{{ t.get("all_read") }}{% else %}{{ t.get("no_articles_found") }}{% endif %}</p>
+    <p class="muted">{% if view == "unread" && q.is_empty() %}{{ t.all_read }}{% else %}{{ t.no_articles_found }}{% endif %}</p>
   {% else %}
   <ul class="list">
     {% for a in articles %}{% include "article_item.html" %}{% endfor %}
   </ul>
   {% if let Some(more) = more_link %}
-  <div class="form-actions mt"><a class="btn" href="{{ more }}" data-kb="more">{{ t.get("older") }} →</a></div>
+  <div class="form-actions mt"><a class="btn" href="{{ more }}" data-kb="more">{{ t.older }} →</a></div>
   {% endif %}
   {% endif %}
 </div>
-<p class="hint hide-sm">{{ t.get("shortcuts_hint") }}</p>
+<p class="hint hide-sm">{{ t.shortcuts_hint }}</p>
 {% endblock %}
