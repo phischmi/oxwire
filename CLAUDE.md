@@ -1,13 +1,14 @@
 # Sibling repositories
 
-[oxwire](https://github.com/phischmi/oxwire) and
-[easy-rustic](https://github.com/phischmi/easy-rustic) are built the same way
+[oxwire](https://github.com/phischmi/oxwire),
+[easy-rustic](https://github.com/phischmi/easy-rustic) and
+[dial-in](https://github.com/phischmi/dial-in) are built the same way
 (Rust, axum, askama, htmx, Docker image on GHCR) and should feel like one
 family. Keep them consistent.
 
 ## Shared files
 
-These are kept identical in both repositories, except for lines between
+These are kept identical in all sibling repositories, except for lines between
 `# >>> project-specific` and `# <<< project-specific`:
 
 - `.github/workflows/ci.yml`, `.github/dependabot.yml`
@@ -15,7 +16,7 @@ These are kept identical in both repositories, except for lines between
 - this `CLAUDE.md`
 
 **When you change one of these files, make the same change in the sibling
-repository and open both PRs together.**
+repositories and open the PRs together.**
 
 ## Shared conventions
 
@@ -43,6 +44,6 @@ repository and open both PRs together.**
 - Footer on every page, login included:
   `<name> <version> · <Source code link> · AGPL-3.0 · <footer_credit>`.
   The texts use the keys `source_code` and `footer_credit` with the same
-  wording in both repositories; the `footer_follows_language` UI test checks it.
-- Common UI keys use the same names in both repositories (`source_code`,
+  wording in all repositories; the `footer_follows_language` UI test checks it.
+- Common UI keys use the same names in all repositories (`source_code`,
   `footer_credit`, `switch_lang`, `logout`, `theme_*`).
