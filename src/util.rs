@@ -5,7 +5,12 @@
 pub fn init_crypto() {
     static ONCE: std::sync::Once = std::sync::Once::new();
     ONCE.call_once(|| {
+        // rustls 0.23.48 deprecates the ring provider because it lacks
+        // post-quantum key exchange. We stay on ring on purpose: it is pure
+        // Rust/asm and cross-compiles to musl without a C toolchain, which
+        // aws-lc-rs would add to the image build.
         // Err only means another provider was installed first, which is fine.
+        #[allow(deprecated)]
         let _ = rustls::crypto::ring::default_provider().install_default();
     });
 }
