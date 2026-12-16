@@ -9,8 +9,8 @@
   <title>{{ title }} · oxwire</title>
   <meta name="theme-color" media="(prefers-color-scheme: light)" content="#ffffff">
   <meta name="theme-color" media="(prefers-color-scheme: dark)" content="#171a21">
-  <link rel="icon" href="/static/favicon.svg" type="image/svg+xml">
-  <link rel="apple-touch-icon" href="/static/apple-touch-icon.png">
+  <link rel="icon" href="/static/favicon.svg?v={{ crate::web::ASSET_VERSION }}" type="image/svg+xml">
+  <link rel="apple-touch-icon" href="/static/apple-touch-icon.png?v={{ crate::web::ASSET_VERSION }}">
   <link rel="manifest" href="/static/manifest.webmanifest">
   <link rel="stylesheet" href="/static/app.css?v={{ crate::web::ASSET_VERSION }}">
   <script type="application/json" id="i18n-kb">{{ t.kb_json()|safe }}</script>
@@ -20,7 +20,7 @@
 <body hx-boost="false">
   <header class="topbar">
     <div class="topbar-inner">
-      <a class="brand" href="/"><img class="brand-logo" src="/static/logo.svg" width="24" height="24" alt="">oxwire</a>
+      <a class="brand" href="/"><span class="brand-logo">{% include "_logo.html" %}</span>oxwire</a>
       {% if !nav.is_empty() %}
       <nav class="main">
         <a href="/" {% if nav == "dashboard" %}class="active"{% endif %}>{{ t.nav_dashboard }}</a>
