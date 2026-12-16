@@ -145,6 +145,10 @@ a:hover { text-decoration: underline; }
 .brand:hover { text-decoration: none; }
 .brand-logo { width: 1.5rem; height: 1.5rem; display: block; }
 .brand-logo svg { width: 100%; height: 100%; display: block; }
+.brand-logo-l { width: 56px; height: 56px; margin-bottom: 12px; }
+/* Login: the card alone, centred on the page (as in easy-rustic). */
+main:has(> .login) { display: flex; align-items: center; justify-content: center; }
+.narrow.login { width: 100%; max-width: 380px; margin: 0 auto; }
 .l-body { fill: var(--logo-body); }
 .l-light { fill: var(--logo-light); }
 .l-band { fill: var(--logo-band); }

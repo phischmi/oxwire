@@ -1,5 +1,9 @@
 # Changelog
 
+## 0.7.6
+
+- The login page looks like easy-rustic's: no top bar, the card centred on the page with the app logo above the title.
+
 ## 0.7.5
 
 - Finer app icon: soft light-to-shade gradients on every surface and fading highlights, same shapes, colours and shadow. Light and dark themes as before.

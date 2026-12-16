@@ -1,7 +1,10 @@
 {% extends "base.html" %}
+{#- Like easy-rustic: no top bar, just the card in the middle of the page. -#}
+{% block topbar %}{% endblock %}
 {% block content %}
 <div class="narrow login">
   <div class="card">
+    <span class="brand-logo brand-logo-l">{% include "_logo.html" %}</span>
     <h1>{{ title }}</h1>
     {% if let Some(err) = error %}<div class="alert danger" role="alert">{{ err }}</div>{% endif %}
     {% if setup %}
