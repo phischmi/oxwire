@@ -1,8 +1,9 @@
 # Sibling repositories
 
 [oxwire](https://github.com/phischmi/oxwire),
-[easy-rustic](https://github.com/phischmi/easy-rustic) and
-[dial-in](https://github.com/phischmi/dial-in) are built the same way
+[easy-rustic](https://github.com/phischmi/easy-rustic),
+[dial-in](https://github.com/phischmi/dial-in) and
+[dished](https://github.com/phischmi/dished) are built the same way
 (Rust, axum, askama, htmx, Docker image on GHCR) and should feel like one
 family. Keep them consistent.
 
