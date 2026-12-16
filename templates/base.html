@@ -18,6 +18,7 @@
   <script src="/static/htmx.min.js?v={{ crate::web::ASSET_VERSION }}" defer></script>
 </head>
 <body hx-boost="false">
+  {% block topbar %}
   <header class="topbar">
     <div class="topbar-inner">
       <a class="brand" href="/"><span class="brand-logo">{% include "_logo.html" %}</span>oxwire</a>
@@ -46,6 +47,7 @@
       </div>
     </div>
   </header>
+  {% endblock %}
   <main>
     {% block content %}{% endblock %}
   </main>

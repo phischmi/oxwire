@@ -2,7 +2,7 @@
 
 ## 0.7.6
 
-- The login page shows the app logo above the title, as in easy-rustic.
+- The login page looks like easy-rustic's: no top bar, the card centred on the page with the app logo above the title.
 
 ## 0.7.5
 
