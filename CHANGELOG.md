@@ -1,5 +1,10 @@
 # Changelog
 
+## 0.7.4
+
+- New app icon that matches easy-rustic, dial-in and dished: a horn sending out waves, in light and dark versions, instead of the gradient tile.
+- The logo in the top bar follows the app's theme switch, not only the system theme.
+
 ## 0.7.3
 
 - The web UI falls back to English when neither a cookie nor the browser asks for a supported language

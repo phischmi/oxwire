@@ -105,6 +105,34 @@ a:hover { text-decoration: underline; }
   gap: 1rem;
 }
 
+/* Logo colours, by theme like the rest (the favicon follows the system theme). */
+:root {
+  --logo-body: #3b5bdb;
+  --logo-light: #5674e6;
+  --logo-band: #a9b9ff;
+  --logo-shadow: rgba(59,91,219,.16);
+  --logo-accent: #9c36b5;
+  --logo-deep: #26398f;
+}
+@media (prefers-color-scheme: dark) {
+  :root:not([data-theme="light"]) {
+    --logo-body: #7c95ff;
+    --logo-light: #a3b5ff;
+    --logo-band: #d6deff;
+    --logo-shadow: rgba(124,149,255,.16);
+    --logo-accent: #d08be6;
+    --logo-deep: #4c62c9;
+  }
+}
+:root[data-theme="dark"] {
+  --logo-body: #7c95ff;
+  --logo-light: #a3b5ff;
+  --logo-band: #d6deff;
+  --logo-shadow: rgba(124,149,255,.16);
+  --logo-accent: #d08be6;
+  --logo-deep: #4c62c9;
+}
+
 .brand {
   font-weight: 700;
   letter-spacing: -.02em;
@@ -116,6 +144,15 @@ a:hover { text-decoration: underline; }
 }
 .brand:hover { text-decoration: none; }
 .brand-logo { width: 1.5rem; height: 1.5rem; display: block; }
+.brand-logo svg { width: 100%; height: 100%; display: block; }
+.l-body { fill: var(--logo-body); }
+.l-light { fill: var(--logo-light); }
+.l-band { fill: var(--logo-band); }
+.l-shadow { fill: var(--logo-shadow); }
+.l-acc { fill: var(--logo-accent); }
+.l-accS { stroke: var(--logo-accent); }
+.l-deep { fill: var(--logo-deep); }
+.l-deepS { stroke: var(--logo-deep); }
 
 nav.main {
   display: flex;
