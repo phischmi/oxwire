@@ -145,7 +145,9 @@ a:hover { text-decoration: underline; }
 .brand:hover { text-decoration: none; }
 .brand-logo { width: 1.5rem; height: 1.5rem; display: block; }
 .brand-logo svg { width: 100%; height: 100%; display: block; }
-.brand-logo-l { width: 56px; height: 56px; margin-bottom: 12px; }
+.brand-logo-l { width: 56px; height: 56px; }
+/* App name next to the logo, in the font of the top bar name. */
+.login .login-brand { font-size: 1.85rem; gap: .75rem; margin-bottom: 1.25rem; }
 /* Login: the card alone, centred on the page (as in easy-rustic). */
 main:has(> .login) { display: flex; align-items: center; justify-content: center; }
 .narrow.login { width: 100%; max-width: 380px; margin: 0 auto; }
