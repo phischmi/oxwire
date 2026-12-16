@@ -1,5 +1,9 @@
 # Changelog
 
+## 0.7.5
+
+- Finer app icon: soft light-to-shade gradients on every surface and fading highlights, same shapes, colours and shadow. Light and dark themes as before.
+
 ## 0.7.4
 
 - New app icon that matches easy-rustic, dial-in and dished: a horn sending out waves, in light and dark versions, instead of the gradient tile.
