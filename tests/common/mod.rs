@@ -76,6 +76,7 @@ pub fn digest(
                 headline: headline.into(),
                 text: "Zwei Sätze. Zur Meldung.".into(),
                 article_ids: article_ids.to_vec(),
+                ..Default::default()
             }],
         }],
         ..Default::default()

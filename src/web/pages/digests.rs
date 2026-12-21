@@ -179,6 +179,7 @@ pub(super) async fn digest_page(
     let d = db::digests::get(&s.db, id)
         .await?
         .ok_or(AppError::NotFound)?;
+    db::digests::mark_read(&s.db, id).await?;
     let now = db::now();
     let doc = d.doc();
     let votes = db::feedback::votes(&s.db, id).await?;

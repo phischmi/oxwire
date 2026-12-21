@@ -46,6 +46,7 @@ pub(super) struct SettingsPage {
     flash: Flash,
     skip_read: bool,
     read_on_ack: bool,
+    merge_unread: bool,
     full_text: bool,
     page_images: bool,
     preferences: String,
@@ -86,7 +87,7 @@ pub(super) struct SettingsPage {
 /// Feedback rows shown in the settings.
 const FEEDBACK_SHOWN: i64 = 50;
 
-pub(super) fn setting_meta(lang: Lang) -> [(&'static str, &'static str, &'static str); 6] {
+pub(super) fn setting_meta(lang: Lang) -> [(&'static str, &'static str, &'static str); 7] {
     [
         (
             "poll_interval_min",
@@ -107,6 +108,11 @@ pub(super) fn setting_meta(lang: Lang) -> [(&'static str, &'static str, &'static
             "teaser_chars",
             lang.tr().setting_teaser_chars_label,
             lang.tr().setting_teaser_chars_hint,
+        ),
+        (
+            "article_chars",
+            lang.tr().setting_article_chars_label,
+            lang.tr().setting_article_chars_hint,
         ),
         (
             "retention_days",
@@ -135,6 +141,7 @@ pub(super) async fn settings_view(
         "batch_limit" => (cur.batch_limit, d.batch_limit),
         "auto_ack_days" => (cur.auto_ack_days, d.auto_ack_days),
         "teaser_chars" => (cur.teaser_chars, d.teaser_chars),
+        "article_chars" => (cur.article_chars, d.article_chars),
         "retention_days" => (cur.retention_days, d.retention_days),
         _ => (cur.stale_ack_hours, d.stale_ack_hours),
     };
@@ -232,6 +239,7 @@ pub(super) async fn settings_view(
         flash,
         skip_read: cur.skip_read(),
         read_on_ack: cur.read_on_ack(),
+        merge_unread: cur.merge_unread(),
         full_text: cur.full_text(),
         page_images: cur.page_images(),
         preferences: db::settings::get_text(&s.db, db::settings::DIGEST_PREFERENCES).await?,

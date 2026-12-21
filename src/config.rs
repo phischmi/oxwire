@@ -13,12 +13,15 @@ pub struct SettingDefaults {
     pub batch_limit: i64,
     pub auto_ack_days: i64,
     pub teaser_chars: i64,
+    pub article_chars: i64,
     pub retention_days: i64,
     pub stale_ack_hours: i64,
     /// 1 = articles read in the UI or a reader app are left out of digests.
     pub skip_read: i64,
     /// 1 = articles covered by an acknowledged digest are marked read.
     pub read_on_ack: i64,
+    /// 1 = the last digest is worked into the next one if it is still unread.
+    pub merge_unread: i64,
     /// 1 = fetch the full article page when a feed only ships a teaser.
     pub full_text: i64,
     /// 1 = take a preview image from the article page when the feed has none.
@@ -134,10 +137,12 @@ impl Config {
             batch_limit: parse_var("OXWIRE_BATCH_LIMIT", 150)?,
             auto_ack_days: parse_var("OXWIRE_AUTO_ACK_DAYS", 3)?,
             teaser_chars: parse_var("OXWIRE_TEASER_CHARS", 500)?,
+            article_chars: parse_var("OXWIRE_ARTICLE_CHARS", 4000)?,
             retention_days: parse_var("OXWIRE_RETENTION_DAYS", 90)?,
             stale_ack_hours: parse_var("OXWIRE_STALE_ACK_HOURS", 10)?,
             skip_read: i64::from(parse_var("OXWIRE_DIGEST_SKIP_READ", true)?),
             read_on_ack: i64::from(parse_var("OXWIRE_DIGEST_MARKS_READ", true)?),
+            merge_unread: i64::from(parse_var("OXWIRE_DIGEST_MERGE_UNREAD", false)?),
             full_text: i64::from(parse_var("OXWIRE_FULL_TEXT", false)?),
             page_images: i64::from(parse_var("OXWIRE_PAGE_IMAGES", true)?),
         };
@@ -227,10 +232,12 @@ impl Config {
                 batch_limit: 150,
                 auto_ack_days: 3,
                 teaser_chars: 500,
+                article_chars: 4000,
                 retention_days: 90,
                 stale_ack_hours: 10,
                 skip_read: 1,
                 read_on_ack: 1,
+                merge_unread: 0,
                 full_text: 0,
                 page_images: 0,
             },

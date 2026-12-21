@@ -26,7 +26,7 @@ use crate::{
     config::Config,
     db::{self, Db, api_runs},
     digest::{
-        DigestService, PendingArticle,
+        DigestService, PendingArticle, UnreadDigest,
         context::{DIGEST_RULES, FeedbackItem, RecentDigest, TopicInfo},
         doc::{DigestInput, InvalidDigest},
     },
@@ -290,15 +290,20 @@ fn digest_schema() -> Value {
                                     "headline": {"type": "string"},
                                     "text": {
                                         "type": "string",
-                                        "description": "Two to four sentences of plain text; **bold** is allowed. No links."
+                                        "description": "Plain text with the essential information of the articles; **bold** and blank lines between paragraphs are allowed. No links."
                                     },
                                     "article_ids": {
                                         "type": "array",
                                         "description": "Ids of the articles the story is based on, most relevant first.",
                                         "items": {"type": "integer"}
+                                    },
+                                    "from_previous": {
+                                        "type": "array",
+                                        "description": "Ids of the unread_digest stories this story updates; otherwise empty.",
+                                        "items": {"type": "integer"}
                                     }
                                 },
-                                "required": ["headline", "text", "article_ids"],
+                                "required": ["headline", "text", "article_ids", "from_previous"],
                                 "additionalProperties": false
                             }
                         }
@@ -324,8 +329,9 @@ The user message is a JSON object:
 - topics: the user's fixed topic list with descriptions; the last entry is the fallback topic.
 - preferences: the user's wishes for the digest (may be missing).
 - recent_digests: the stories of the last digests.
+- unread_digest: the last digest, if the user has not read it (may be missing).
 - feedback: earlier stories the user rated \"more\" or \"less\" (may be missing).
-- articles: the new articles (id, feed, default_topic, title, summary, url, published_at).
+- articles: the new articles (id, feed, default_topic, title, summary, text, url, published_at).
 
 Rules:
 {DIGEST_RULES}
@@ -340,6 +346,8 @@ struct Payload<'a> {
     #[serde(skip_serializing_if = "Option::is_none")]
     preferences: Option<&'a str>,
     recent_digests: &'a [RecentDigest],
+    #[serde(skip_serializing_if = "Option::is_none")]
+    unread_digest: Option<&'a UnreadDigest>,
     #[serde(skip_serializing_if = "<[_]>::is_empty")]
     feedback: &'a [FeedbackItem],
     articles: &'a [PendingArticle],
@@ -608,7 +616,10 @@ impl DigestRunner {
         };
         let topics = self.digest.topic_list().await?;
         let preferences = self.digest.preferences().await?;
-        let recent = self.digest.recent_digests().await?;
+        let recent = self
+            .digest
+            .recent_digests(batch.unread_digest.as_ref().map(|d| d.id))
+            .await?;
         let feedback = self.digest.feedback().await?;
         let system = system_prompt(st.lang.unwrap_or(Lang::En));
         let schema = digest_schema();
@@ -620,6 +631,7 @@ impl DigestRunner {
                 topics: &topics,
                 preferences: preferences.as_deref(),
                 recent_digests: &recent,
+                unread_digest: batch.unread_digest.as_ref(),
                 feedback: &feedback,
                 articles: &batch.articles,
             })?;

@@ -12,12 +12,16 @@ pub struct Settings {
     pub batch_limit: i64,
     pub auto_ack_days: i64,
     pub teaser_chars: i64,
+    /// Article text per article handed to the assistant; 0 = teasers only.
+    pub article_chars: i64,
     pub retention_days: i64,
     pub stale_ack_hours: i64,
     /// 1 = read articles are left out of digests.
     pub skip_read: i64,
     /// 1 = articles of an acknowledged batch are marked read.
     pub read_on_ack: i64,
+    /// 1 = the last digest is worked into the next one if it is still unread.
+    pub merge_unread: i64,
     /// 1 = fetch full articles for feeds that only ship a teaser.
     pub full_text: i64,
     /// 1 = take a preview image from the article page when the feed has none.
@@ -30,10 +34,12 @@ pub const BOUNDS: &[(&str, i64, i64)] = &[
     ("batch_limit", 10, 500),
     ("auto_ack_days", 1, 60),
     ("teaser_chars", 100, 2000),
+    ("article_chars", 0, 20_000),
     ("retention_days", 7, 3650),
     ("stale_ack_hours", 1, 168),
     ("skip_read", 0, 1),
     ("read_on_ack", 0, 1),
+    ("merge_unread", 0, 1),
     ("full_text", 0, 1),
     ("page_images", 0, 1),
 ];
@@ -62,10 +68,12 @@ pub async fn load(db: &Db, d: &SettingDefaults) -> Result<Settings> {
         batch_limit: get("batch_limit", d.batch_limit),
         auto_ack_days: get("auto_ack_days", d.auto_ack_days),
         teaser_chars: get("teaser_chars", d.teaser_chars),
+        article_chars: get("article_chars", d.article_chars),
         retention_days: get("retention_days", d.retention_days),
         stale_ack_hours: get("stale_ack_hours", d.stale_ack_hours),
         skip_read: get("skip_read", d.skip_read),
         read_on_ack: get("read_on_ack", d.read_on_ack),
+        merge_unread: get("merge_unread", d.merge_unread),
         full_text: get("full_text", d.full_text),
         page_images: get("page_images", d.page_images),
     })
@@ -158,6 +166,10 @@ impl Settings {
 
     pub fn read_on_ack(&self) -> bool {
         self.read_on_ack != 0
+    }
+
+    pub fn merge_unread(&self) -> bool {
+        self.merge_unread != 0
     }
 
     pub fn full_text(&self) -> bool {
