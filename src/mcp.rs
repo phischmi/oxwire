@@ -174,8 +174,9 @@ impl OxwireMcp {
         articles, oldest first, together with a batch_id and the total number of open articles. \
         Does NOT change any article status: calling it again without ack returns the same \
         articles. Each article has id, feed name, the feed's default_topic (only a hint – assign \
-        per article!), title, cleaned teaser, url and publication date. Also returns the user's preferences and \
-        recent_digests (stories of the last digests – do not repeat them) and feedback (stories the \
+        per article!), title, cleaned teaser, url and publication date, and the article text where oxwire has it. Also returns the user's preferences and \
+        recent_digests (stories of the last digests – do not repeat them), unread_digest (the last digest if the user \
+        has not read it – the new digest replaces it) and feedback (stories the \
         user rated \"more\" or \"less\" – weigh similar stories accordingly). After the digest has been \
         written, you MUST call ack_batch with this batch_id, otherwise the same articles show \
         up again next run. If batch_id is null there is nothing to do and no ack is needed."
@@ -205,7 +206,10 @@ impl OxwireMcp {
         };
         let (recent_digests, feedback) = if batch.batch_id.is_some() {
             (
-                self.digest.recent_digests().await.map_err(internal)?,
+                self.digest
+                    .recent_digests(batch.unread_digest.as_ref().map(|d| d.id))
+                    .await
+                    .map_err(internal)?,
                 self.digest.feedback().await.map_err(internal)?,
             )
         } else {
@@ -225,8 +229,11 @@ impl OxwireMcp {
         name = "ack_batch",
         description = "Final step of a digest run. Pass the structured digest: optional title \
         (the two or three biggest stories) and intro, then sections – one per topic from \
-        get_topics – each with stories {headline, text: two to four plain sentences, article_ids: \
-        the ids of the articles the story is based on, most relevant first}. oxwire adds the \
+        get_topics – each with stories {headline, text: plain text with the essential \
+        information of the articles, as long as that takes, article_ids: the ids of the articles the \
+        story is based on, most relevant first, from_previous: the ids of the unread_digest stories \
+        it updates, if any}. Stories of unread_digest that no story refers to are taken over \
+        unchanged by oxwire. oxwire adds the \
         pictures, source links and layout, archives the digest and publishes it in the web UI, \
         the Atom feed and the reader feed \"oxwire Digest\". The response contains digest_url – \
         give the user only a short note with this link. Also marks exactly the articles of the \

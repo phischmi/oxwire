@@ -1,5 +1,17 @@
 # Changelog
 
+## 0.8.0
+
+- Digest stories contain the essential information of their articles and may be longer. The AI now gets
+  the article text (new setting *Article text*, 4,000 characters per article, less in large batches)
+  instead of only the teaser. For feeds that only ship teasers, *Load full articles* has to be on.
+- New option *Merge an unread digest into the next one* (off by default): stories of an unread digest
+  move into the next one, updated where there is news, and the old digest is marked as read. Stories
+  older than three days are left out.
+- Opening a digest in the web UI marks it as read, in reader apps too.
+- If your scheduled task's prompt asks for "two to four sentences", change it to the new example in the
+  README.
+
 ## 0.7.7
 
 - Login page: the app name sits next to the logo, in the font of the top bar name, as in easy-rustic.

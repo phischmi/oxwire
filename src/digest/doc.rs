@@ -26,7 +26,7 @@ pub const MAX_IDS_PER_ITEM: usize = 20;
 const MAX_TITLE: usize = 200;
 const MAX_INTRO: usize = 1000;
 const MAX_HEADLINE: usize = 200;
-const MAX_TEXT: usize = 1500;
+const MAX_TEXT: usize = 5000;
 
 // ---------------------------------------------------------------------------
 // Input (MCP tool)
@@ -58,8 +58,9 @@ pub struct SectionInput {
 pub struct ItemInput {
     /// Your own short headline for the story.
     pub headline: String,
-    /// Two to four sentences on the story. Plain text; **bold** and blank lines
-    /// between paragraphs are allowed. No links – sources are added by oxwire.
+    /// The essential information of the articles, as long as that takes. Plain
+    /// text; **bold** and blank lines between paragraphs are allowed. No links –
+    /// sources are added by oxwire.
     #[serde(default)]
     pub text: String,
     /// Ids of the articles (from get_pending_articles) this story is based on,
@@ -67,6 +68,10 @@ pub struct ItemInput {
     /// all of them are listed as sources.
     #[serde(default)]
     pub article_ids: Vec<i64>,
+    /// Ids of the stories of unread_digest that this story updates and
+    /// replaces. Their sources are added to this story.
+    #[serde(default)]
+    pub from_previous: Vec<i64>,
 }
 
 /// The input cannot be used; nothing was changed. The text tells the
@@ -186,6 +191,22 @@ impl DigestDoc {
 // ---------------------------------------------------------------------------
 // Building the snapshot
 
+/// The unread digest that goes into the new one.
+#[derive(Debug, Clone)]
+pub struct Previous {
+    pub stories: Vec<PreviousStory>,
+}
+
+#[derive(Debug, Clone)]
+pub struct PreviousStory {
+    /// Position in the old digest, counted from 1.
+    pub id: i64,
+    pub topic: String,
+    pub item: DocItem,
+    /// Taken over unchanged if no new story refers to it.
+    pub keep: bool,
+}
+
 /// Result of [`build`].
 #[derive(Debug, Clone)]
 pub struct Built {
@@ -225,12 +246,14 @@ fn is_http(u: &str) -> bool {
 
 /// Check the input, resolve article ids and order the sections like the
 /// user's topic list (the fallback topic last). Fails with [`InvalidDigest`] if
-/// nothing usable is left.
+/// nothing usable is left. Stories of `previous` that the input does not
+/// refer to are added after the new stories of their topic.
 pub async fn build(
     db: &Db,
     input: &DigestInput,
     topics: &[Topic],
     fallback: &str,
+    previous: Option<&Previous>,
 ) -> Result<Built> {
     let mut warnings = Vec::new();
 
@@ -282,6 +305,8 @@ pub async fn build(
         }
     };
 
+    let old_stories = previous.map_or(&[][..], |p| &p.stories);
+    let mut replaced: HashSet<i64> = HashSet::new();
     let mut sections: Vec<(usize, DocSection)> = Vec::new();
     let mut items_total = 0usize;
     let mut dropped = 0usize;
@@ -301,33 +326,57 @@ pub async fn build(
                 .filter_map(|id| known.get(id))
                 .take(MAX_IDS_PER_ITEM)
                 .collect();
+            let old: Vec<&PreviousStory> = it
+                .from_previous
+                .iter()
+                .filter_map(|id| old_stories.iter().find(|p| p.id == *id))
+                .collect();
             let mut headline = clean_line(&it.headline, MAX_HEADLINE);
+            if headline.is_empty()
+                && let Some(p) = old.first()
+            {
+                headline = p.item.headline.clone();
+            }
             if headline.is_empty() {
                 headline = sources
                     .first()
                     .map(|s| clean_line(&s.title, MAX_HEADLINE))
                     .unwrap_or_default();
             }
-            let text = clean_text(&it.text, MAX_TEXT);
+            let mut text = clean_text(&it.text, MAX_TEXT);
+            if text.is_empty()
+                && let Some(p) = old.first()
+            {
+                text = p.item.text.clone();
+            }
             if headline.is_empty() {
                 if !text.is_empty() {
                     dropped += 1;
                 }
                 continue;
             }
+            let mut sources: Vec<DocSource> = sources
+                .iter()
+                .map(|s| DocSource {
+                    article_id: s.id,
+                    title: s.title.clone(),
+                    feed: s.feed_name.clone(),
+                    url: s.url.clone().filter(|u| is_http(u)),
+                })
+                .collect();
+            for p in &old {
+                replaced.insert(p.id);
+                for s in &p.item.sources {
+                    if sources.len() < MAX_IDS_PER_ITEM && seen.insert(s.article_id) {
+                        sources.push(s.clone());
+                    }
+                }
+            }
             items.push(DocItem {
                 headline,
                 text,
-                image: None,
-                sources: sources
-                    .iter()
-                    .map(|s| DocSource {
-                        article_id: s.id,
-                        title: s.title.clone(),
-                        feed: s.feed_name.clone(),
-                        url: s.url.clone().filter(|u| is_http(u)),
-                    })
-                    .collect(),
+                image: old.iter().find_map(|p| p.item.image.clone()),
+                sources,
             });
             items_total += 1;
         }
@@ -352,18 +401,43 @@ pub async fn build(
         )
         .into());
     }
+
+    // The rest of the unread digest. Only after the check above: the assistant
+    // still has to write something about the new articles.
+    for p in old_stories
+        .iter()
+        .filter(|p| p.keep && !replaced.contains(&p.id))
+    {
+        if items_total >= MAX_ITEMS {
+            break;
+        }
+        let (rank, topic) = rank_of(&p.topic, MAX_SECTIONS);
+        match sections.iter_mut().find(|(_, s)| s.topic == topic) {
+            Some((_, s)) => s.items.push(p.item.clone()),
+            None => sections.push((
+                rank,
+                DocSection {
+                    topic,
+                    items: vec![p.item.clone()],
+                },
+            )),
+        }
+        items_total += 1;
+    }
     sections.sort_by_key(|(rank, _)| *rank);
 
     // Pictures in reading order, so the top stories get theirs first: the
     // first source with a picture not shown yet.
     let mut used_images: HashSet<String> = HashSet::new();
     for item in sections.iter_mut().flat_map(|(_, s)| s.items.iter_mut()) {
+        let old_image = item.image.take().filter(|u| !used_images.contains(u));
         item.image = item
             .sources
             .iter()
             .filter_map(|s| known.get(&s.article_id)?.image_url.as_deref())
             .find(|u| is_http(u) && !used_images.contains(*u))
-            .map(str::to_string);
+            .map(str::to_string)
+            .or(old_image);
         if let Some(u) = &item.image {
             used_images.insert(u.clone());
         }

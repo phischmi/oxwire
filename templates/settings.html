@@ -22,6 +22,11 @@
       <div class="hint">{{ t.read_on_ack_hint }}</div>
     </div>
     <div class="form-row">
+      <input type="hidden" name="merge_unread" value="0">
+      <label class="check"><input type="checkbox" name="merge_unread" value="1" {% if merge_unread %}checked{% endif %}> {{ t.merge_unread_label }}</label>
+      <div class="hint">{{ t.merge_unread_hint }}</div>
+    </div>
+    <div class="form-row">
       <input type="hidden" name="full_text" value="0">
       <label class="check"><input type="checkbox" name="full_text" value="1" {% if full_text %}checked{% endif %}> {{ t.full_text_label }}</label>
       <div class="hint">{{ t.full_text_hint }}</div>

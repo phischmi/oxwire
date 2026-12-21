@@ -22,18 +22,18 @@ macro_rules! pending_sql {
     };
 }
 
-use std::sync::Arc;
+use std::{collections::HashSet, sync::Arc};
 
 use anyhow::Result;
 use schemars::JsonSchema;
 use serde::Serialize;
 use tracing::{info, warn};
 
-use self::doc::{DigestDoc, DigestInput};
+use self::doc::{DigestDoc, DigestInput, PreviousStory};
 use crate::{
     config::Config,
     db::{self, Db, settings::Settings},
-    text::truncate,
+    text::{html_to_text, truncate},
     util::{random_token, ts_rfc3339},
 };
 
@@ -41,6 +41,13 @@ use crate::{
 pub const MAX_BATCH: i64 = 500;
 /// Unacknowledged batches are forgotten after this many days.
 pub const BATCH_TTL_DAYS: i64 = 7;
+/// Article text per batch at most, shared evenly between the articles, so a
+/// large batch still fits into one tool result or request.
+const TEXT_BUDGET_CHARS: usize = 60_000;
+/// Stories of an unread digest go into the next one as long as an article
+/// they are based on is not older than this. Keeps the digest from growing
+/// forever while the user is away.
+const MERGE_DAYS: i64 = 3;
 
 #[derive(Clone)]
 pub struct DigestService {
@@ -61,6 +68,10 @@ pub struct PendingArticle {
     pub title: String,
     /// Teaser/summary from the feed, HTML stripped and shortened.
     pub summary: String,
+    /// The article itself as plain text, if oxwire has more than the teaser;
+    /// long articles are cut.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub text: Option<String>,
     pub url: Option<String>,
     /// Preview image from the feed, if any. Only use it if the digest format supports images.
     #[serde(skip_serializing_if = "Option::is_none")]
@@ -80,6 +91,31 @@ pub struct PendingBatch {
     /// Open articles that did not fit into this batch.
     pub remaining_after_batch: i64,
     pub articles: Vec<PendingArticle>,
+    /// The last digest, if the user has not read it: the new digest replaces
+    /// it. Update its stories where the articles bring news (from_previous);
+    /// oxwire takes over the others unchanged.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub unread_digest: Option<UnreadDigest>,
+}
+
+/// The unread digest that the next one replaces.
+#[derive(Debug, Clone, Serialize, JsonSchema)]
+pub struct UnreadDigest {
+    #[serde(skip)]
+    #[schemars(skip)]
+    pub id: i64,
+    /// When it was published (RFC 3339).
+    pub created_at: String,
+    pub stories: Vec<UnreadStory>,
+}
+
+#[derive(Debug, Clone, Serialize, JsonSchema)]
+pub struct UnreadStory {
+    /// For from_previous. Not an article id.
+    pub id: i64,
+    pub topic: String,
+    pub headline: String,
+    pub text: String,
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, JsonSchema)]
@@ -129,6 +165,7 @@ struct PendingRow {
     topic_name: Option<String>,
     title: String,
     summary: String,
+    content_html: Option<String>,
     url: Option<String>,
     image_url: Option<String>,
     published_at: Option<i64>,
@@ -195,7 +232,8 @@ impl DigestService {
         let rows: Vec<PendingRow> = sqlx::query_as(concat!(
             "SELECT a.id,
                     coalesce(nullif(f.custom_title, ''), nullif(f.title, ''), f.url) AS feed_name,
-                    t.name AS topic_name, a.title, a.summary, a.url, a.image_url, a.published_at
+                    t.name AS topic_name, a.title, a.summary,
+                    CASE WHEN ?3 > 0 THEN a.content_html END AS content_html, a.url, a.image_url, a.published_at
              FROM articles a
              JOIN feeds f ON f.id = a.feed_id
              LEFT JOIN topics t ON t.id = f.default_topic_id
@@ -206,6 +244,7 @@ impl DigestService {
         ))
         .bind(skip_read)
         .bind(limit)
+        .bind(settings.article_chars)
         .fetch_all(&mut *tx)
         .await?;
 
@@ -217,16 +256,26 @@ impl DigestService {
                 total_pending,
                 remaining_after_batch: 0,
                 articles: vec![],
+                unread_digest: None,
             });
         }
 
         let batch_id = format!("b_{}", random_token(12));
-        sqlx::query("INSERT INTO batches (id, created_at, article_count) VALUES (?, ?, ?)")
-            .bind(&batch_id)
-            .bind(db::now())
-            .bind(rows.len() as i64)
-            .execute(&mut *tx)
-            .await?;
+        let unread_digest = if settings.merge_unread() {
+            unread_digest(&mut tx).await?
+        } else {
+            None
+        };
+        sqlx::query(
+            "INSERT INTO batches (id, created_at, article_count, previous_digest_id)
+             VALUES (?, ?, ?, ?)",
+        )
+        .bind(&batch_id)
+        .bind(db::now())
+        .bind(rows.len() as i64)
+        .bind(unread_digest.as_ref().map(|d| d.id))
+        .execute(&mut *tx)
+        .await?;
         let ids: Vec<i64> = rows.iter().map(|r| r.id).collect();
         sqlx::query(
             "INSERT INTO batch_articles (batch_id, article_id)
@@ -239,6 +288,7 @@ impl DigestService {
         tx.commit().await?;
 
         let batch_size = rows.len();
+        let text_chars = (settings.article_chars as usize).min(TEXT_BUDGET_CHARS / batch_size);
         let articles = rows
             .into_iter()
             .map(|r| PendingArticle {
@@ -246,6 +296,7 @@ impl DigestService {
                 feed: r.feed_name,
                 default_topic: r.topic_name,
                 title: r.title,
+                text: article_text(r.content_html.as_deref(), &r.summary, teaser, text_chars),
                 summary: truncate(&r.summary, teaser),
                 url: r.url,
                 image_url: r.image_url,
@@ -259,6 +310,7 @@ impl DigestService {
             total_pending,
             remaining_after_batch: total_pending - batch_size as i64,
             articles,
+            unread_digest,
         })
     }
 
@@ -273,16 +325,28 @@ impl DigestService {
         source: &str,
     ) -> Result<AckOutcome> {
         let batch_id = batch_id.trim();
+        let previous = match digest {
+            Some(_) => self.previous_of(batch_id).await?,
+            None => None,
+        };
         let (prepared, warnings) = match digest {
             Some(input) => {
                 let topics = db::topics::list(&self.db).await?;
                 let fallback = db::topics::fallback_name(&self.db).await?;
-                let built = doc::build(&self.db, input, &topics, &fallback).await?;
+                let built = doc::build(
+                    &self.db,
+                    input,
+                    &topics,
+                    &fallback,
+                    previous.as_ref().map(|(_, p)| p),
+                )
+                .await?;
                 (Some(Prepared::new(built.doc)?), built.warnings)
             }
             None => (None, Vec::new()),
         };
         let prepared = prepared.as_ref();
+        let previous_id = previous.map(|(id, _)| id);
         let base = self.cfg.base();
         let url_of = |id: i64| format!("{base}/digests/{id}");
         let now = db::now();
@@ -336,6 +400,9 @@ impl DigestService {
                     .bind(batch_id)
                     .execute(&mut *tx)
                     .await?;
+                if let Some(old) = previous_id {
+                    db::digests::mark_read(&mut *tx, old).await?;
+                }
                 digest_id = Some(id);
                 tx.commit().await?;
                 self.announce(id);
@@ -391,7 +458,11 @@ impl DigestService {
 
         let digest_id = match prepared {
             Some(p) => {
-                Some(insert_digest(&mut tx, batch_id, source, members, p, now, &base).await?)
+                let id = insert_digest(&mut tx, batch_id, source, members, p, now, &base).await?;
+                if let Some(old) = previous_id {
+                    db::digests::mark_read(&mut *tx, old).await?;
+                }
+                Some(id)
             }
             None => None,
         };
@@ -440,6 +511,28 @@ impl DigestService {
                 }
             ),
         })
+    }
+
+    /// The unread digest a batch was handed out with, and its stories.
+    async fn previous_of(&self, batch_id: &str) -> Result<Option<(i64, doc::Previous)>> {
+        let id: Option<i64> =
+            sqlx::query_scalar("SELECT previous_digest_id FROM batches WHERE id = ?")
+                .bind(batch_id)
+                .fetch_optional(&self.db)
+                .await?
+                .flatten();
+        let Some(id) = id else { return Ok(None) };
+        let mut conn = self.db.acquire().await?;
+        let Some(d) = db::digests::get(&self.db, id).await? else {
+            return Ok(None);
+        };
+        let mut stories = previous_stories(&mut conn, &d).await?;
+        // Read in the meantime (or already merged by another batch): only
+        // what the assistant updated goes into the new digest.
+        if !db::digests::is_unread(&mut conn, id).await? {
+            stories.iter_mut().for_each(|s| s.keep = false);
+        }
+        Ok(Some((id, doc::Previous { stories })))
     }
 
     /// Articles a digest run would still get: open, and unread if read
@@ -573,6 +666,82 @@ pub struct Status {
     pub last_digest: Option<i64>,
     /// Last call of get_pending_articles (also when nothing was pending).
     pub last_pending_call: Option<i64>,
+}
+
+/// The article's plain text, at most `max` characters, if it says more than
+/// the teaser of `teaser` characters.
+fn article_text(html: Option<&str>, summary: &str, teaser: usize, max: usize) -> Option<String> {
+    let text = truncate(&html_to_text(html?), max);
+    let shown = summary.chars().count().min(teaser);
+    (text.chars().count() > shown).then_some(text)
+}
+
+/// The last digest for the assistant, if it is unread and has stories that
+/// are recent enough.
+async fn unread_digest(conn: &mut sqlx::SqliteConnection) -> Result<Option<UnreadDigest>> {
+    let Some(d) = db::digests::last_unread(conn).await? else {
+        return Ok(None);
+    };
+    let stories: Vec<UnreadStory> = previous_stories(conn, &d)
+        .await?
+        .into_iter()
+        .filter(|s| s.keep)
+        .map(|s| UnreadStory {
+            id: s.id,
+            topic: s.topic,
+            headline: s.item.headline,
+            text: s.item.text,
+        })
+        .collect();
+    Ok((!stories.is_empty()).then(|| UnreadDigest {
+        id: d.id,
+        created_at: ts_rfc3339(d.created_at),
+        stories,
+    }))
+}
+
+/// All stories of a digest; `keep` is set for those that are recent enough.
+async fn previous_stories(
+    conn: &mut sqlx::SqliteConnection,
+    d: &db::digests::Digest,
+) -> Result<Vec<PreviousStory>> {
+    let Some(doc) = d.doc() else {
+        return Ok(Vec::new());
+    };
+    let since = db::now() - MERGE_DAYS * 86_400;
+    let ids: Vec<i64> = doc
+        .sections
+        .iter()
+        .flat_map(|s| &s.items)
+        .flat_map(|i| i.sources.iter().map(|s| s.article_id))
+        .collect();
+    let recent: HashSet<i64> = sqlx::query_scalar(
+        "SELECT id FROM articles
+         WHERE first_seen_at >= ? AND id IN (SELECT value FROM json_each(?))",
+    )
+    .bind(since)
+    .bind(serde_json::to_string(&ids)?)
+    .fetch_all(conn)
+    .await?
+    .into_iter()
+    .collect();
+    let mut stories = Vec::new();
+    for s in doc.sections {
+        for item in s.items {
+            let keep = if item.sources.is_empty() {
+                d.created_at >= since
+            } else {
+                item.sources.iter().any(|s| recent.contains(&s.article_id))
+            };
+            stories.push(PreviousStory {
+                id: stories.len() as i64 + 1,
+                topic: s.topic.clone(),
+                item,
+                keep,
+            });
+        }
+    }
+    Ok(stories)
 }
 
 /// A checked digest, rendered for storage.

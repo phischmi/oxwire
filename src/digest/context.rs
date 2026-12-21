@@ -33,13 +33,26 @@ fallback topic (the last entry of the topic list).
 article ids, most relevant first.
 - recent_digests lists the stories of the last digests: do not repeat them; if a story has real \
 news, report only what is new and make clear that it is a follow-up.
+- unread_digest, if present, is the last digest, which the user has not read; the new digest \
+replaces it. If new articles belong to one of its stories, write one complete, updated story \
+(not only what is new, and not as a follow-up) and give the ids of the old stories in \
+from_previous. oxwire takes over all its other stories unchanged: do not write them again. \
+Title and intro cover the whole new digest, including those stories.
 - feedback lists earlier stories the user rated \"more\" (wants more like this) or \"less\" \
 (wants less like this). Give similar stories more or less room and weight accordingly, but do \
 not drop important news because of it.
 - The digest is structured: an optional title (the two or three biggest stories) and intro, then \
 sections – one per topic, with the exact topic names – each with stories (your own short \
-headline, two to four sentences of plain text, article_ids). Do not add links or Markdown \
-headings – oxwire adds pictures, sources and layout.";
+headline, plain text, article_ids). Do not add links or Markdown headings – oxwire adds \
+pictures, sources and layout.
+- A story's text must contain the essential information of its articles, so that the user does \
+not have to open them: what happened, who is involved, the concrete figures, dates, prices, \
+versions and names, and the reason or consequence. Name the answer itself, never just announce \
+that the article has it. Use as many sentences as that takes: often three to six, more for \
+complex stories (then in short paragraphs), fewer for simple ones. No filler and no repetition.
+- An article's text field, if present, holds the article itself (long ones are cut); base the \
+story on it. If there is only a teaser, keep to what it says and never fill gaps from your own \
+knowledge.";
 
 #[derive(Debug, Clone, Serialize, JsonSchema)]
 pub struct TopicInfo {
@@ -96,12 +109,14 @@ impl DigestService {
         Ok((!p.is_empty()).then_some(p))
     }
 
-    /// Headlines of the last digests, newest first, so they are not repeated.
-    pub async fn recent_digests(&self) -> Result<Vec<RecentDigest>> {
+    /// Headlines of the last digests, newest first, so they are not repeated;
+    /// without `except`, the digest that is being merged into the new one.
+    pub async fn recent_digests(&self, except: Option<i64>) -> Result<Vec<RecentDigest>> {
         let since = db::now() - RECENT_DIGEST_DAYS * 86_400;
         Ok(db::digests::recent(self.db(), since, RECENT_DIGESTS)
             .await?
             .into_iter()
+            .filter(|d| Some(d.id) != except)
             .filter_map(|d| {
                 let doc = d.doc()?;
                 Some(RecentDigest {

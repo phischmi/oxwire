@@ -16,11 +16,13 @@ in its web UI, as an Atom feed and as a feed in your reader app.
 
 ![Demo: feeds arrive, Claude writes the digest over MCP, oxwire lays it out with pictures and sources](docs/demo.gif)
 
-- **Digest with pictures:** headlines, a few sentences per story, source links. Pictures come from the
+- **Digest with pictures:** headlines, the essentials of each story, source links. Pictures come from the
   articles, or from the article page if the feed has none.
 - **Steerable:** fixed topics, free-text preferences ("more local news, sports only for big events"),
   a thumbs up or down on each story ("more / less like this") and a memory of recent digests, so
   stories are not repeated.
+- **Nothing piles up:** optionally, a digest you have not read is merged into the next one, with its
+  stories updated (*Settings → Merge an unread digest into the next one*).
 - **Push notifications:** the browser or the installed web app (Android, iOS 16.4+, desktop) tells
   you when a new digest is ready. No third-party account needed.
 - **Reliable batches:** articles are only marked done after the digest was stored; anything that arrives
@@ -58,7 +60,7 @@ feeds ──poller──▶ SQLite ◀── web UI, reader apps
 | Tool | Purpose |
 |---|---|
 | `get_topics` | Your topics and digest preferences |
-| `get_pending_articles` | The oldest pending articles as a batch, plus recent digest headlines and your story ratings. Changes nothing. |
+| `get_pending_articles` | The oldest pending articles as a batch with their text, plus recent digest headlines, the last digest if it is to be merged, and your story ratings. Changes no article. |
 | `ack_batch` | Stores and publishes the digest, marks exactly that batch as done, returns the digest's URL |
 | `search_articles` | Full-text search for questions between digests |
 
@@ -72,10 +74,19 @@ A digest is structured; oxwire does the layout:
     { "topic": "Politics",
       "items": [
         { "headline": "Coalition agrees on next year's budget",
-          "text": "Two to four sentences. **Bold** and paragraphs are allowed.",
+          "text": "The essentials of the articles. **Bold** and paragraphs are allowed.",
           "article_ids": [812, 799] } ] } ]
 }
 ```
+
+The assistant gets up to 4,000 characters of each article's text (*Settings → Article text*), shared out
+so that a batch stays below about 60,000 characters. For feeds that only ship a teaser, switch on *Load
+full articles* – without it, the digest cannot say more than the teaser does.
+
+With *Merge an unread digest into the next one*, `get_pending_articles` also returns the last digest if
+you have not opened it, in the web UI or a reader app. Stories with news are rewritten (the assistant
+names the old ones in `from_previous`), oxwire takes over the others unchanged, and the old digest is
+marked as read. Stories whose articles are all older than three days are left out.
 
 Articles that stay pending for too long (3 days by default) are acknowledged automatically, so an outage
 does not pile up forever.
@@ -156,7 +167,7 @@ Forgot the password? `docker compose exec oxwire /oxwire reset-password`.
    (in `OXWIRE_TIMEZONE`). Choose the model and the language of the digest.
 
 At each time, oxwire takes the pending articles, sends them to Claude with your topics, preferences,
-your story ratings and the headlines of the last digests, and publishes the answer like a digest from MCP. If nothing is
+your story ratings and the last digests, and publishes the answer like a digest from MCP. If nothing is
 pending, no request is made. A time that was missed (machine off) is caught up within an hour. The
 dashboard shows the next run, the result of the last one and the estimated cost of the month, and
 *Create now* starts a run at once.
@@ -167,16 +178,17 @@ dashboard shows the next run, the result of the last one and the estimated cost 
 | Claude Opus 5.5 | US$0.20 |
 | Claude Haiku 5.5 | under 1 cent |
 
-¹ 150 articles with teasers, about 30,000 input and 4,000 output tokens, at list prices. With full
-text, considerably more.
+¹ 150 articles with teasers, about 30,000 input and 4,000 output tokens, at list prices. Article texts
+add up to about 20,000 input tokens.
 
 **OpenAI-compatible APIs.** Set `OXWIRE_OPENAI_API_KEY` for OpenAI, or `OXWIRE_OPENAI_BASE_URL` for
 another server, e.g. `http://ollama:11434/v1` for Ollama (no key needed) or
 `https://openrouter.ai/api/v1` with a key. Under *Settings → Digest via API*, enter the model name
 as the server knows it (`gpt-5-mini`, `llama3.3`, …); with both APIs configured, you choose which
 one writes. oxwire asks for a strict JSON answer; for these models the dashboard shows tokens, not
-cost. Local models need a large context window: 150 articles are about 30,000 tokens, while Ollama
-uses a much smaller window by default. Raise it on the Ollama server (`OLLAMA_CONTEXT_LENGTH=32768`)
+cost. Local models need a large context window: 150 articles are about 30,000 tokens (up to 50,000
+with article texts), while Ollama
+uses a much smaller window by default. Raise it on the Ollama server (`OLLAMA_CONTEXT_LENGTH=65536`)
 or lower the batch limit under *Settings*, otherwise articles are cut off. Small models also sort and
 merge noticeably worse than Claude.
 
@@ -194,7 +206,8 @@ merge noticeably worse than Claude.
 >    Merge reports about the same event from different feeds into one story with all their article ids,
 >    the most relevant first. Do not repeat stories from `recent_digests` unless there is real news.
 > 4. Write in English: a title naming the two or three main stories, a short overview, and for each story
->    a headline and two to four factual sentences. Most important story first within each topic.
+>    a headline and a factual text with the essential information of the articles, as long as that takes.
+>    If there is an `unread_digest`, update its stories via `from_previous`. Most important story first within each topic.
 > 5. Call `ack_batch` with the `batch_id` and the digest. If it is rejected, fix it and call it again.
 > 6. Reply with one sentence and the `digest_url`.
 > 7. If `remaining_after_batch` is greater than 0, repeat steps 2–6.
