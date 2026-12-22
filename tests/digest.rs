@@ -606,7 +606,7 @@ async fn read_digests_and_old_stories_are_not_merged() {
         .unwrap()
         .doc()
         .unwrap();
-    assert_eq!(doc.item_count(), 1);
+    assert_eq!(doc.sections.iter().map(|s| s.items.len()).sum::<usize>(), 1);
 
     db::digests::mark_read(&t.db, 2).await.unwrap();
     add_article(&t.db, feed, "d", None).await;

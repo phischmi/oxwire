@@ -79,14 +79,6 @@ pub async fn insert(
     Ok(res.rows_affected() > 0)
 }
 
-pub async fn count_open(db: &Db) -> Result<i64> {
-    Ok(
-        sqlx::query_scalar("SELECT count(*) FROM articles WHERE status = 'open'")
-            .fetch_one(db)
-            .await?,
-    )
-}
-
 /// Article as shown in UI lists.
 #[derive(Debug, Clone, sqlx::FromRow, Serialize)]
 pub struct ArticleRow {

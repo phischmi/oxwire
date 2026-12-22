@@ -41,11 +41,7 @@ async fn get_pending_is_read_only_and_oldest_first() {
         got, got2,
         "repeated calls without ack return the same articles"
     );
-    assert_eq!(
-        db::articles::count_open(&t.db).await.unwrap(),
-        5,
-        "nothing consumed"
-    );
+    assert_eq!(common::count_open(&t.db).await, 5, "nothing consumed");
 }
 
 #[tokio::test]
@@ -203,7 +199,7 @@ async fn auto_ack_only_stale_articles() {
 
     let n = s.auto_ack_expired(3).await.unwrap();
     assert_eq!(n, 2);
-    assert_eq!(db::articles::count_open(&t.db).await.unwrap(), 3);
+    assert_eq!(common::count_open(&t.db).await, 3);
     let reasons: Vec<String> =
         sqlx::query_scalar("SELECT ack_reason FROM articles WHERE status = 'acked' ORDER BY id")
             .fetch_all(&t.db)
@@ -239,7 +235,7 @@ async fn housekeeping_prunes_stale_unacked_batches() {
         s.ack_batch(&id, None, "mcp").await.unwrap().status,
         AckStatus::UnknownBatch
     );
-    assert_eq!(db::articles::count_open(&t.db).await.unwrap(), 1);
+    assert_eq!(common::count_open(&t.db).await, 1);
 }
 
 #[tokio::test]
