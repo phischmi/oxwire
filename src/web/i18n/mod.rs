@@ -15,7 +15,7 @@ use axum::{
 };
 use chrono::{DateTime, TimeZone, Utc};
 
-pub use tr::{Kb, Tr};
+pub use tr::Tr;
 
 impl Tr {
     /// The keyboard shortcut help texts (`static/app.js`) as a JSON object,
@@ -219,7 +219,7 @@ mod tests {
         assert_eq!(Lang::from_headers(&h), Lang::En);
     }
 
-    /// Every text `static/app.js` asks for with `tr("…")` is in [`Kb`].
+    /// Every text `static/app.js` asks for with `tr("…")` is in `tr::Kb`.
     #[test]
     fn keyboard_help_is_complete() {
         let js = include_str!("../../../static/app.js");

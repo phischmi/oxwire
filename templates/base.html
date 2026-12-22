@@ -9,13 +9,13 @@
   <title>{{ title }} · oxwire</title>
   <meta name="theme-color" media="(prefers-color-scheme: light)" content="#ffffff">
   <meta name="theme-color" media="(prefers-color-scheme: dark)" content="#171a21">
-  <link rel="icon" href="/static/favicon.svg?v={{ crate::web::ASSET_VERSION }}" type="image/svg+xml">
-  <link rel="apple-touch-icon" href="/static/apple-touch-icon.png?v={{ crate::web::ASSET_VERSION }}">
+  <link rel="icon" href="/static/favicon.svg?v={{ crate::web::ASSET_VERSION.as_str() }}" type="image/svg+xml">
+  <link rel="apple-touch-icon" href="/static/apple-touch-icon.png?v={{ crate::web::ASSET_VERSION.as_str() }}">
   <link rel="manifest" href="/static/manifest.webmanifest">
-  <link rel="stylesheet" href="/static/app.css?v={{ crate::web::ASSET_VERSION }}">
+  <link rel="stylesheet" href="/static/app.css?v={{ crate::web::ASSET_VERSION.as_str() }}">
   <script type="application/json" id="i18n-kb">{{ t.kb_json()|safe }}</script>
-  <script src="/static/app.js?v={{ crate::web::ASSET_VERSION }}"></script>
-  <script src="/static/htmx.min.js?v={{ crate::web::ASSET_VERSION }}" defer></script>
+  <script src="/static/app.js?v={{ crate::web::ASSET_VERSION.as_str() }}"></script>
+  <script src="/static/htmx.min.js?v={{ crate::web::ASSET_VERSION.as_str() }}" defer></script>
 </head>
 <body hx-boost="false">
   {% block topbar %}
@@ -52,7 +52,7 @@
     {% block content %}{% endblock %}
   </main>
   <footer class="site-footer">
-    oxwire {{ crate::web::ASSET_VERSION }} · <a href="{{ crate::web::SOURCE_URL }}" rel="noopener">{{ t.source_code }}</a> · AGPL-3.0 · {{ t.footer_credit }}
+    oxwire {{ crate::web::VERSION }} · <a href="{{ crate::web::SOURCE_URL }}" rel="noopener">{{ t.source_code }}</a> · AGPL-3.0 · {{ t.footer_credit }}
   </footer>
 </body>
 </html>

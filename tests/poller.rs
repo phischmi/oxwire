@@ -84,7 +84,7 @@ async fn polls_with_etag_dedup_and_error_counter() {
     let f = db::feeds::get(&t.db, feed_id).await.unwrap().unwrap();
     let r = poller.poll_feed(&f, 3).await.unwrap();
     assert_eq!(r.new_articles, 4);
-    assert_eq!(db::articles::count_open(&t.db).await.unwrap(), 3);
+    assert_eq!(common::count_open(&t.db).await, 3);
     let reason: String = sqlx::query_scalar("SELECT ack_reason FROM articles WHERE guid = 'old-1'")
         .fetch_one(&t.db)
         .await
@@ -102,7 +102,7 @@ async fn polls_with_etag_dedup_and_error_counter() {
     mock.items.store(5, Ordering::SeqCst);
     let r = poller.poll_feed(&f, 3).await.unwrap();
     assert_eq!(r.new_articles, 2);
-    assert_eq!(db::articles::count_open(&t.db).await.unwrap(), 5);
+    assert_eq!(common::count_open(&t.db).await, 5);
 
     // Server errors increment the error counter and are visible.
     mock.mode.store(1, Ordering::SeqCst);
@@ -112,7 +112,6 @@ async fn polls_with_etag_dedup_and_error_counter() {
     let f = db::feeds::get(&t.db, feed_id).await.unwrap().unwrap();
     assert_eq!(f.error_count, 2);
     assert!(f.last_error.as_deref().unwrap().contains("500"));
-    assert_eq!(db::feeds::failing(&t.db).await.unwrap().len(), 1);
 
     // Failing feed backs off: not due right after the error...
     let due = db::feeds::due(&t.db, 1800, db::now()).await.unwrap();

@@ -17,7 +17,6 @@ pub struct Client {
     pub redirect_uris: String,
     pub kind: String,
     pub client_secret_hash: Option<String>,
-    pub created_at: i64,
 }
 
 impl Client {
@@ -53,7 +52,7 @@ pub async fn upsert_client(
 
 pub async fn get_client(db: &Db, client_id: &str) -> Result<Option<Client>> {
     Ok(sqlx::query_as::<_, Client>(
-        "SELECT client_id, client_name, redirect_uris, kind, client_secret_hash, created_at
+        "SELECT client_id, client_name, redirect_uris, kind, client_secret_hash
          FROM oauth_clients WHERE client_id = ?",
     )
     .bind(client_id)

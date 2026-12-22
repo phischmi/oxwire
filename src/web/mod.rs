@@ -5,6 +5,7 @@
 //! directly from the publishers (`img-src https:`, no referrer). The MCP
 //! transport checks the `Host` header against DNS rebinding.
 
+mod assets;
 pub mod i18n;
 pub mod pages;
 pub mod views;
@@ -22,10 +23,12 @@ use tower_http::{
     limit::RequestBodyLimitLayer, set_header::SetResponseHeaderLayer, trace::TraceLayer,
 };
 
+pub use assets::ASSET_VERSION;
+
 use crate::{app::AppState, auth, mcp};
 
-/// Cache-busting token for static assets.
-pub const ASSET_VERSION: &str = env!("CARGO_PKG_VERSION");
+/// Shown in the footer.
+pub const VERSION: &str = env!("CARGO_PKG_VERSION");
 
 /// Linked in the footer of every page. The AGPL asks anyone who runs a
 /// modified version as a service to offer its source, so forks point
@@ -125,7 +128,7 @@ pub fn router(state: AppState, shutdown: CancellationToken) -> Router {
         .merge(ui)
         .route("/healthz", get(healthz))
         .route("/feed/{token}/digests.atom", get(pages::digest_atom))
-        .route("/static/{file}", get(static_file))
+        .route("/static/{file}", get(assets::static_file))
         .route("/sw.js", get(service_worker))
         .layer(SetResponseHeaderLayer::if_not_present(
             header::X_CONTENT_TYPE_OPTIONS,
@@ -221,57 +224,8 @@ async fn service_worker() -> Response {
             (header::CONTENT_TYPE, "text/javascript; charset=utf-8"),
             (header::CACHE_CONTROL, "no-cache"),
         ],
-        include_bytes!("../../static/sw.js").as_slice(),
-    )
-        .into_response()
-}
-
-async fn static_file(axum::extract::Path(name): axum::extract::Path<String>) -> Response {
-    let (body, ctype): (&'static [u8], &str) = match name.as_str() {
-        "app.css" => (
-            include_bytes!("../../static/app.css"),
-            "text/css; charset=utf-8",
-        ),
-        "app.js" => (
-            include_bytes!("../../static/app.js"),
-            "text/javascript; charset=utf-8",
-        ),
-        "htmx.min.js" => (
-            include_bytes!("../../static/htmx.min.js"),
-            "text/javascript; charset=utf-8",
-        ),
-        "favicon.svg" => (include_bytes!("../../static/favicon.svg"), "image/svg+xml"),
-        "logo.svg" => (include_bytes!("../../static/logo.svg"), "image/svg+xml"),
-        "manifest.webmanifest" => (
-            include_bytes!("../../static/manifest.webmanifest"),
-            "application/manifest+json",
-        ),
-        "apple-touch-icon.png" => (
-            include_bytes!("../../static/apple-touch-icon.png"),
-            "image/png",
-        ),
-        "icon-192.png" => (include_bytes!("../../static/icon-192.png"), "image/png"),
-        "icon-512.png" => (include_bytes!("../../static/icon-512.png"), "image/png"),
-        "icon-maskable-512.png" => (
-            include_bytes!("../../static/icon-maskable-512.png"),
-            "image/png",
-        ),
-        _ => return StatusCode::NOT_FOUND.into_response(),
-    };
-    // Pages reference assets with ?v=<version>, so those can be cached for
-    // good. The manifest has a fixed URL that Chrome re-reads to update an
-    // installed app, so it must be revalidated.
-    let cache = if name == "manifest.webmanifest" {
-        "no-cache"
-    } else {
-        "public, max-age=604800, immutable"
-    };
-    (
-        [
-            (header::CONTENT_TYPE, ctype),
-            (header::CACHE_CONTROL, cache),
-        ],
-        body,
+        // The notification icon is a static file, too.
+        assets::versioned(include_str!("../../static/sw.js")),
     )
         .into_response()
 }

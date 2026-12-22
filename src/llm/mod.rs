@@ -139,16 +139,6 @@ pub struct ApiSettings {
 }
 
 impl ApiSettings {
-    /// The model of the chosen provider.
-    pub fn active_model(&self) -> &str {
-        match self.provider {
-            Provider::Anthropic => &self.model,
-            Provider::OpenAi => &self.openai_model,
-        }
-    }
-}
-
-impl ApiSettings {
     pub async fn load(db: &Db) -> Result<Self> {
         let get = |k| db::settings::get_text(db, k);
         let model = get(KEY_MODEL).await?;

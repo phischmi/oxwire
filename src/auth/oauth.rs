@@ -15,11 +15,7 @@
 //!   (or the proxy's authentication with `OXWIRE_UI_AUTH=proxy`) and adds a
 //!   single-use CSRF nonce.
 
-use std::{
-    collections::HashMap,
-    sync::{Arc, Mutex},
-    time::Duration,
-};
+use std::{collections::HashMap, sync::Mutex, time::Duration};
 
 use askama::Template;
 use axum::{
@@ -767,8 +763,6 @@ async fn issue_tokens(
         .insert(header::PRAGMA, "no-cache".parse().unwrap());
     Ok(resp)
 }
-
-pub type Shared = Arc<OAuthState>;
 
 #[cfg(test)]
 mod tests {

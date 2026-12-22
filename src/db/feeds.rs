@@ -45,10 +45,6 @@ impl Feed {
     pub fn is_digest(&self) -> bool {
         self.kind == KIND_DIGEST
     }
-
-    pub fn has_error(&self) -> bool {
-        self.error_count > 0
-    }
 }
 
 /// Feed row with joined topic name and article counts, for the UI.
@@ -124,16 +120,6 @@ pub async fn find_by_url(db: &Db, url: &str) -> Result<Option<Feed>> {
             .fetch_optional(db)
             .await?,
     )
-}
-
-pub async fn failing(db: &Db) -> Result<Vec<Feed>> {
-    Ok(sqlx::query_as::<_, Feed>(concat!(
-        "SELECT ",
-        cols!(),
-        " FROM feeds f WHERE f.error_count > 0 AND f.enabled = 1 ORDER BY f.error_count DESC"
-    ))
-    .fetch_all(db)
-    .await?)
 }
 
 #[derive(Debug, Clone, Default)]
@@ -226,15 +212,6 @@ pub async fn boilerplate_count(db: &Db, id: i64) -> Result<usize> {
 
 pub async fn delete(db: &Db, id: i64) -> Result<()> {
     sqlx::query("DELETE FROM feeds WHERE id = ?")
-        .bind(id)
-        .execute(db)
-        .await?;
-    Ok(())
-}
-
-/// Mark feed as due on the next scheduler tick.
-pub async fn mark_due(db: &Db, id: i64) -> Result<()> {
-    sqlx::query("UPDATE feeds SET last_fetched_at = NULL WHERE id = ?")
         .bind(id)
         .execute(db)
         .await?;

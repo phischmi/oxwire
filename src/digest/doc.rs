@@ -130,10 +130,6 @@ impl DigestDoc {
         serde_json::from_str(json).ok()
     }
 
-    pub fn item_count(&self) -> usize {
-        self.sections.iter().map(|s| s.items.len()).sum()
-    }
-
     pub fn first_image(&self) -> Option<&str> {
         self.sections
             .iter()

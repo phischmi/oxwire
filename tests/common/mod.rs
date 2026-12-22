@@ -21,6 +21,13 @@ pub async fn setup() -> TestDb {
     }
 }
 
+pub async fn count_open(db: &db::Db) -> i64 {
+    sqlx::query_scalar("SELECT count(*) FROM articles WHERE status = 'open'")
+        .fetch_one(db)
+        .await
+        .unwrap()
+}
+
 /// Insert a feed and return its id.
 pub async fn add_feed(db: &db::Db, url: &str) -> i64 {
     db::feeds::create(
