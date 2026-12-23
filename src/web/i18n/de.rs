@@ -48,6 +48,7 @@ pub static TR: Tr = Tr {
     nav_feeds: "Feeds",
     nav_topics: "Themen",
     nav_digests: "Archiv",
+    nav_stats: "Statistik",
     nav_settings: "Einstellungen",
     switch_lang: "Switch to English",
     toggle_theme: "Darstellung",
@@ -135,6 +136,7 @@ pub static TR: Tr = Tr {
     no_articles_found: "Keine Artikel gefunden.",
     older: "Ältere",
     newer: "Neuere",
+    badge_read: "gelesen",
     badge_open: "offen",
     badge_open_hint: "Kommt in den nächsten Digest",
     badge_acked_hint: "Bereits im Digest berücksichtigt oder quittiert",
@@ -497,6 +499,40 @@ pub static TR: Tr = Tr {
         }
     },
     format_datetime: "%d.%m.%Y, %H:%M",
+    format_date: "%d.%m.%Y",
+    format_date_short: "%-d.%-m.",
+    stat_range: "Zeitraum",
+    stat_range_days: |d| {
+        if d == 365 {
+            "1 Jahr".into()
+        } else {
+            format!("{d} Tage")
+        }
+    },
+    stat_published: "Veröffentlichte Artikel",
+    stat_per_day: |n| format!("Ø {n} pro Tag"),
+    stat_active_feeds: "Aktive Feeds",
+    stat_silent: |n| match n {
+        0 => "jeder Feed hat etwas veröffentlicht".into(),
+        n => format!("{n} ohne neue Artikel"),
+    },
+    stat_top_feed: "Aktivster Feed",
+    stat_n_articles: |_, n| format!("{n} Artikel"),
+    stat_chart_day: "Artikel pro Tag",
+    stat_chart_week: "Artikel pro Woche",
+    stat_week_of: |d| format!("Woche ab {d}"),
+    stat_as_table: "Als Tabelle anzeigen",
+    stat_col_date: "Datum",
+    stat_no_articles: "Keine Artikel in diesem Zeitraum.",
+    stat_by_feed: "Artikel nach Feed",
+    stat_col_per_day: "Ø pro Tag",
+    stat_col_share: "Anteil",
+    stat_col_latest: "Neuester",
+    stat_hint: |days| {
+        format!(
+            "Gezählt wird, was die Feeds seit dem Abonnieren geliefert haben, nach Veröffentlichungsdatum. Artikel werden {days} Tage gespeichert (Einstellungen → Aufbewahrung), längere Zeiträume gibt es deshalb nicht."
+        )
+    },
     ago_future: "in der Zukunft",
     ago_now: "gerade eben",
     ago_minutes: |count| {

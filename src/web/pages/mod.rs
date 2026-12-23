@@ -4,7 +4,7 @@ use askama::Template;
 use axum::{
     Form, Router,
     extract::{Multipart, Path, Query, State},
-    http::{HeaderMap, StatusCode, header},
+    http::{HeaderMap, HeaderValue, StatusCode, header},
     response::{Html, IntoResponse, Redirect, Response},
     routing::{get, post},
 };
@@ -32,6 +32,7 @@ mod digests;
 mod feeds;
 mod push;
 mod settings;
+mod stats;
 mod topics;
 
 use articles::*;
@@ -41,6 +42,7 @@ use digests::*;
 use feeds::*;
 use push::*;
 use settings::*;
+use stats::*;
 use topics::*;
 
 pub fn routes() -> Router<AppState> {
@@ -70,6 +72,7 @@ pub fn routes() -> Router<AppState> {
         .route("/digests/{id}/delete", post(digest_delete))
         .route("/digests/{id}/feedback", post(digest_feedback))
         .route("/feedback/{id}/delete", post(feedback_delete))
+        .route("/statistics", get(statistics_page))
         .route("/settings", get(settings_page).post(settings_save))
         .route("/settings/reader", post(settings_reader))
         .route("/settings/api", post(settings_api))

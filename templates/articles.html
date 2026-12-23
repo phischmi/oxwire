@@ -53,7 +53,7 @@
   {% if articles.is_empty() %}
     <p class="muted">{% if view == "unread" && q.is_empty() %}{{ t.all_read }}{% else %}{{ t.no_articles_found }}{% endif %}</p>
   {% else %}
-  <ul class="list">
+  <ul class="list"{% if view == "unread" && q.is_empty() %} data-seen="{{ until }}"{% endif %}>
     {% for a in articles %}{% include "article_item.html" %}{% endfor %}
   </ul>
   {% if let Some(more) = more_link %}

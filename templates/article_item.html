@@ -2,7 +2,7 @@
   <div class="article-body">
     <div class="article-title"><a href="/articles/{{ a.id }}" data-kb="open">{{ a.title }}</a>
       {% if a.status == "open" %}<span class="badge accent" title="{{ t.badge_open_hint }}">{{ t.badge_open }}</span>{% else if !a.reason.is_empty() %}<span class="badge" title="{{ t.badge_acked_hint }}">{{ a.reason }}</span>{% endif %}</div>
-    <div class="article-meta"><a class="muted" href="/articles?feed={{ a.feed_id }}&amp;view=all">{{ a.feed }}</a> · <span title="{{ a.when_abs }}">{{ a.when }}</span></div>
+    <div class="article-meta">{% if a.read %}<span class="read-mark">✓ {{ t.badge_read }}</span> · {% endif %}<a class="muted" href="/articles?feed={{ a.feed_id }}&amp;view=all">{{ a.feed }}</a> · <span title="{{ a.when_abs }}">{{ a.when }}</span></div>
     {% if !a.summary.is_empty() %}<div class="article-summary">{{ a.summary }}</div>{% endif %}
     <div class="article-actions">
       <form method="post" action="/articles/{{ a.id }}/read" class="inline"

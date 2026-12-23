@@ -31,6 +31,7 @@ in its web UI, as an Atom feed and as a feed in your reader app.
   API (Capy Reader, Reeder, NetNewsWire, …). Full text for teaser-only feeds, keyword filters, automatic
   removal of boxes a feed repeats in every entry (ads, "follow us" bars), feed
   discovery from a website address, OPML import/export. UI in English and German.
+- **Statistics:** which feed published how many articles in the last days, weeks or months.
 
 <table>
   <tr>

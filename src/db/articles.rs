@@ -114,6 +114,8 @@ pub struct ListFilter {
     pub feed_id: Option<i64>,
     pub topic_id: Option<i64>,
     pub unread_only: bool,
+    /// With `unread_only`: also articles read since this time.
+    pub read_since: Option<i64>,
     pub starred_only: bool,
     /// "open" / "acked"
     pub status: Option<String>,
@@ -131,7 +133,8 @@ pub async fn list(db: &Db, f: &ListFilter) -> Result<Vec<ArticleRow>> {
         " FROM articles a JOIN feeds f ON f.id = a.feed_id
          WHERE (?1 IS NULL OR a.feed_id = ?1)
            AND (?2 IS NULL OR f.default_topic_id = ?2)
-           AND (?3 = 0 OR a.read_at IS NULL)
+           AND (?3 = 0 OR a.read_at IS NULL
+                OR (a.read_at >= ?9 AND a.filtered_by IS NULL))
            AND (?4 = 0 OR a.starred_at IS NOT NULL)
            AND (?5 IS NULL OR a.status = ?5)
            AND (?6 IS NULL OR a.first_seen_at < ?6 OR (a.first_seen_at = ?6 AND a.id < ?7))
@@ -145,6 +148,7 @@ pub async fn list(db: &Db, f: &ListFilter) -> Result<Vec<ArticleRow>> {
     .bind(bt)
     .bind(bid)
     .bind(f.limit)
+    .bind(f.read_since)
     .fetch_all(db)
     .await?)
 }

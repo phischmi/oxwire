@@ -3,9 +3,9 @@
 <div class="reader-nav">
   <a class="btn sm ghost" href="{{ back }}" data-kb="back">← {{ t.back_to_list }}</a>
   <span class="spacer"></span>
-  {% if let Some(id) = newer %}<a class="btn sm ghost" href="/articles/{{ id }}" rel="prev" title="{{ t.newer }}" data-kb="newer">↑</a>{% endif %}
-  {% if let Some(id) = older %}<a class="btn sm ghost" href="/articles/{{ id }}" rel="next" title="{{ t.older }}" data-kb="older">↓</a>{% endif %}
-  {% if let Some(id) = next_unread %}<a class="btn sm" href="/articles/{{ id }}" data-kb="next-unread">{{ t.next_unread }} →</a>{% endif %}
+  {% if let Some(u) = newer %}<a class="btn sm ghost" href="{{ u }}" rel="prev" title="{{ t.newer }}" data-kb="newer">↑</a>{% endif %}
+  {% if let Some(u) = older %}<a class="btn sm ghost" href="{{ u }}" rel="next" title="{{ t.older }}" data-kb="older">↓</a>{% endif %}
+  {% if let Some(u) = next_unread %}<a class="btn sm" href="{{ u }}" data-kb="next-unread">{{ t.next_unread }} →</a>{% endif %}
 </div>
 
 {% include "_flash.html" %}
@@ -40,7 +40,7 @@
       <button type="submit" data-kb="read">{{ t.mark_unread }}</button>
     </form>
     <form method="post" action="/articles/{{ a.id }}/star" class="inline">
-      <input type="hidden" name="value" value="{% if a.starred %}0{% else %}1{% endif %}"><input type="hidden" name="back" value="/articles/{{ a.id }}">
+      <input type="hidden" name="value" value="{% if a.starred %}0{% else %}1{% endif %}"><input type="hidden" name="back" value="{{ here }}">
       <button type="submit" data-kb="star" {% if a.starred %}class="starred"{% endif %}>{% if a.starred %}★ {{ t.unstar }}{% else %}☆ {{ t.star }}{% endif %}</button>
     </form>
   </div>

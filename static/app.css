@@ -405,6 +405,11 @@ input[type=file] { font: inherit; color: var(--muted); }
 .list li.article { display: flex; gap: 1rem; align-items: flex-start; padding: .8rem 0; }
 .article-body { flex: 1; min-width: 0; }
 .article.is-read .article-title a { color: var(--muted); font-weight: 500; }
+.article.is-read .thumb { opacity: .45; filter: grayscale(1); }
+.article.is-read .article-summary { opacity: .8; }
+.read-mark { font-weight: 600; }
+/* Coming back from an article: clear of the sticky top bar. */
+li.article { scroll-margin-top: 6.5rem; }
 .article.is-unread .article-title a { color: var(--text); }
 .article .article-title a:hover { color: var(--accent); }
 .article-actions { display: flex; gap: .25rem; flex-wrap: wrap; margin-top: .35rem; }
@@ -519,6 +524,31 @@ kbd {
 }
 .choose-row { display: flex; gap: 1rem; align-items: center; justify-content: space-between; padding: .6rem 0; }
 .choose-row .grow { min-width: 0; flex: 1; }
+
+/* ---------- Statistics ---------- */
+
+.segmented { display: inline-flex; flex-wrap: wrap; gap: .25rem; padding: .25rem; border-radius: 10px; background: var(--surface); border: 1px solid var(--border); }
+.segmented a { padding: .3rem .8rem; border-radius: 7px; color: var(--muted); font-weight: 500; font-size: .9rem; }
+.segmented a:hover { color: var(--text); text-decoration: none; }
+.segmented a[aria-current="page"] { background: var(--accent-soft); color: var(--accent); }
+.stat-text { font-size: 1.25rem; line-height: 1.35; padding: .35rem 0; overflow-wrap: anywhere; }
+.chart { display: block; width: 100%; height: auto; }
+.chart .gridline { stroke: var(--border); stroke-width: 1; }
+.chart .axis { fill: var(--muted); font-size: 11px; }
+.chart .column { fill: var(--accent); }
+.chart .hit-area { fill: transparent; }
+.chart .hit:hover .hit-area { fill: var(--surface-2); }
+.chart-tip {
+  position: fixed; z-index: 20; pointer-events: none; display: flex; flex-direction: column; padding: .4rem .65rem;
+  border-radius: 8px; background: var(--surface); border: 1px solid var(--border); font-size: .85rem;
+  box-shadow: 0 4px 16px rgba(0, 0, 0, .18);
+}
+.chart-tip span { color: var(--muted); }
+.count-bar { display: block; width: 100%; max-width: 260px; height: 6px; margin-top: .35rem; border-radius: 3px; overflow: hidden; }
+.count-bar .track { fill: var(--surface-2); }
+.count-bar .fill { fill: var(--accent); }
+/* The chart shrinks with the screen, its labels must stay legible. */
+@media (max-width: 640px) { .chart .axis { font-size: 20px; } }
 
 /* ---------- Digest ---------- */
 
