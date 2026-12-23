@@ -17,6 +17,10 @@ pub(super) struct ArticleQuery {
     /// Keyset cursor "first_seen_at_id".
     #[serde(default)]
     before: Option<String>,
+    /// Unread view: keep articles read since this time, so the list looks the
+    /// same when coming back from an article (see [`article_page`]).
+    #[serde(default)]
+    seen: Option<String>,
     #[serde(flatten)]
     flash: Flash,
 }
@@ -110,6 +114,7 @@ pub(super) async fn articles_page(
         .and_then(|b| b.split_once('_'))
         .and_then(|(a, b)| Some((a.parse().ok()?, b.parse().ok()?)));
 
+    let seen = opt_id(&aq.seen);
     let mut more_link = None;
     let articles: Vec<ArticleVm> = if q.is_empty() {
         let rows = db::articles::list(
@@ -118,6 +123,7 @@ pub(super) async fn articles_page(
                 feed_id: feed,
                 topic_id: topic,
                 unread_only: view == "unread",
+                read_since: seen,
                 starred_only: view == "starred",
                 status: (!status.is_empty()).then(|| status.clone()),
                 before,
@@ -179,7 +185,7 @@ pub(super) async fn articles_page(
         .unwrap_or_else(|| lang.tr().articles_articles.into());
     let unread = db::articles::count_unread(&s.db).await?;
     let pending = s.digest.count_pending().await?;
-    render(&ArticlesPage {
+    let mut resp = render(&ArticlesPage {
         t: lang.tr(),
         lang,
         title: heading.clone(),
@@ -198,7 +204,75 @@ pub(super) async fn articles_page(
         articles,
         until: now,
         more_link,
-    })
+    })?;
+    // The browser's back button must not show an outdated read state.
+    resp.headers_mut()
+        .insert(header::CACHE_CONTROL, HeaderValue::from_static("no-store"));
+    Ok(resp)
+}
+
+/// Remove query parameters from a local path.
+fn without_params(path: &str, names: &[&str]) -> String {
+    let Some((p, query)) = path.split_once('?') else {
+        return path.to_string();
+    };
+    let kept: Vec<&str> = query
+        .split('&')
+        .filter(|kv| !names.contains(&kv.split('=').next().unwrap_or("")))
+        .collect();
+    if kept.is_empty() {
+        p.to_string()
+    } else {
+        format!("{p}?{}", kept.join("&"))
+    }
+}
+
+fn query_param(path: &str, name: &str) -> Option<String> {
+    let (_, query) = path.split_once('?')?;
+    url::form_urlencoded::parse(query.as_bytes())
+        .find(|(k, _)| k == name)
+        .map(|(_, v)| v.into_owned())
+}
+
+fn is_list(path: &str) -> bool {
+    path == "/articles" || path.starts_with("/articles?")
+}
+
+/// The list an article was opened from: handed on from article to article
+/// (`?back=`), else the Referer, else the unread list. For the unread list,
+/// `seen` keeps the articles read since then in it.
+fn list_of(explicit: Option<&str>, headers: &HeaderMap, seen: i64) -> String {
+    let list = explicit
+        .map(str::to_string)
+        .or_else(|| referer_path(headers))
+        .filter(|p| is_list(p))
+        .unwrap_or_else(|| "/articles".into());
+    let list = without_params(&list, &["ok", "err"]);
+    let unread = !matches!(
+        query_param(&list, "view").as_deref(),
+        Some("all" | "starred")
+    );
+    if !unread || query_param(&list, "seen").is_some() {
+        return list;
+    }
+    let sep = if list.contains('?') { '&' } else { '?' };
+    format!("{list}{sep}seen={seen}")
+}
+
+/// Address of an article that leads back to `list`.
+fn article_url(id: i64, list: &str) -> String {
+    let q = url::form_urlencoded::Serializer::new(String::new())
+        .append_pair("back", list)
+        .finish();
+    format!("/articles/{id}?{q}")
+}
+
+#[derive(Debug, Deserialize)]
+pub(super) struct ArticleParams {
+    #[serde(default)]
+    back: Option<String>,
+    #[serde(flatten)]
+    flash: Flash,
 }
 
 #[derive(Template)]
@@ -219,25 +293,30 @@ pub(super) struct ArticlePage {
     is_digest: bool,
     show_hero: bool,
     back: String,
-    newer: Option<i64>,
-    older: Option<i64>,
-    next_unread: Option<i64>,
+    /// This page, with the way back.
+    here: String,
+    newer: Option<String>,
+    older: Option<String>,
+    next_unread: Option<String>,
 }
 
 pub(super) async fn article_page(
     State(s): State<AppState>,
     lang: Lang,
     Path(id): Path<i64>,
-    Query(flash): Query<Flash>,
+    Query(params): Query<ArticleParams>,
     headers: HeaderMap,
 ) -> AppResult<Response> {
     let mut row = db::articles::get(&s.db, id)
         .await?
         .ok_or(AppError::NotFound)?;
+    let now = db::now();
+    // A reload of the page still counts as just read.
+    let seen = row.read_at.filter(|r| now - r < 3600).unwrap_or(now);
     // Opening an article marks it as read.
     if row.read_at.is_none() {
         db::articles::set_read(&s.db, &[id], true).await?;
-        row.read_at = Some(db::now());
+        row.read_at = Some(now);
     }
     let content = db::articles::content_html(&s.db, id).await?;
     let boilerplate = db::articles::boilerplate_html(&s.db, id).await?;
@@ -250,10 +329,8 @@ pub(super) async fn article_page(
     let next_unread = db::articles::next_unread(&s.db, &row).await?;
     let author = row.author.clone();
     let a = ArticleVm::from_row(row, db::now(), lang);
-    // Lists only: keep filters when going back; otherwise the unread list.
-    let back = referer_path(&headers)
-        .filter(|p| p == "/articles" || p.starts_with("/articles?"))
-        .unwrap_or_else(|| "/articles".into());
+    let list = list_of(params.back.as_deref(), &headers, seen);
+    let link = |id: Option<i64>| id.map(|id| article_url(id, &list));
     // Feeds often repeat the preview image in the text (in another size).
     let show_hero = a.image.is_some() && content.as_deref().is_none_or(|h| !h.contains("<img"));
     render(&ArticlePage {
@@ -261,17 +338,18 @@ pub(super) async fn article_page(
         lang,
         title: a.title.clone(),
         nav: "articles",
-        flash,
+        flash: params.flash,
         author,
         content,
         boilerplate,
         full_article,
         is_digest,
         show_hero,
-        back,
-        newer,
-        older,
-        next_unread,
+        back: format!("{list}#article-{id}"),
+        here: article_url(id, &list),
+        newer: link(newer),
+        older: link(older),
+        next_unread: link(next_unread),
         a,
     })
 }
@@ -282,11 +360,15 @@ pub(super) async fn article_fulltext(
     State(s): State<AppState>,
     lang: Lang,
     Path(id): Path<i64>,
+    headers: HeaderMap,
 ) -> AppResult<Response> {
     db::articles::get(&s.db, id)
         .await?
         .ok_or(AppError::NotFound)?;
-    let back = format!("/articles/{id}");
+    let back = referer_path(&headers)
+        .and_then(|p| query_param(&p, "back"))
+        .filter(|p| is_list(p))
+        .map_or_else(|| format!("/articles/{id}"), |list| article_url(id, &list));
     Ok(match s.poller.fulltext.process(id, true).await? {
         crate::fulltext::Outcome::Replaced => {
             redirect_ok(&back, lang.tr().articles_full_article_loaded)
@@ -369,12 +451,8 @@ pub(super) async fn articles_mark_all_read(
 ) -> AppResult<Response> {
     let n = db::articles::mark_all_read(&s.db, opt_id(&f.feed), opt_id(&f.topic), f.until).await?;
     let back = back_path(None, &headers, "/articles");
-    // Drop an old flash message from the query string.
-    let back = back
-        .split('&')
-        .filter(|p| !p.starts_with("ok=") && !p.starts_with("err="))
-        .collect::<Vec<_>>()
-        .join("&");
+    // Drop an old flash message, and do not keep what was just read.
+    let back = without_params(&back, &["ok", "err", "seen"]);
     Ok(redirect_ok(
         &back,
         &(lang.tr().articles_marked_read)(n as i64),

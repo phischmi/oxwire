@@ -142,7 +142,7 @@ async fn api_card(s: &AppState, lang: Lang, now: i64) -> AppResult<Option<ApiCar
 }
 
 /// 1234567 → "1.234.567" / "1,234,567"
-fn group_thousands(n: i64, lang: Lang) -> String {
+pub(super) fn group_thousands(n: i64, lang: Lang) -> String {
     let sep = lang.tr().number_thousands_sep;
     let digits = n.abs().to_string();
     let mut out = String::new();

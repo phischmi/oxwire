@@ -53,6 +53,8 @@ async fn all_pages_render() {
         "/articles?q=Titel",
         "/digests",
         "/digests/1",
+        "/statistics",
+        "/statistics?range=7",
         "/settings",
         "/feeds/export.opml",
         "/healthz",
@@ -435,5 +437,111 @@ async fn footer_follows_language() {
         let footer = &html[html.find("<footer").expect("footer")..];
         assert!(footer.contains(want), "{lang}: {footer}");
         assert!(!footer.contains(other), "{lang}: {footer}");
+    }
+}
+
+async fn get_html(app: &axum::Router, path: &str, referer: Option<&str>) -> String {
+    let mut req = Request::get(path).header(header::HOST, "localhost");
+    if let Some(r) = referer {
+        req = req.header(header::REFERER, format!("http://localhost{r}"));
+    }
+    let resp = app
+        .clone()
+        .oneshot(req.body(Body::empty()).unwrap())
+        .await
+        .unwrap();
+    assert_eq!(resp.status(), StatusCode::OK, "{path}");
+    body(resp).await
+}
+
+/// Value of the first `href` of the element with this `data-kb`.
+fn link(html: &str, kb: &str) -> String {
+    let tag_end = html.find(&format!("data-kb=\"{kb}\"")).expect(kb);
+    let tag = &html[html[..tag_end].rfind('<').unwrap()..tag_end];
+    let href = tag.split("href=\"").nth(1).unwrap();
+    href.split('"').next().unwrap().replace("&#38;", "&")
+}
+
+/// Back from an article, the unread list still has it, marked as read.
+#[tokio::test]
+async fn back_to_list_keeps_read_articles() {
+    let t = common::setup().await;
+    let feed = common::add_feed(&t.db, "https://news.example/feed").await;
+    let ids = common::add_articles(&t.db, feed, "Nachricht", 4).await;
+    // Read long ago: must not come back.
+    sqlx::query("UPDATE articles SET read_at = 1000 WHERE id = ?")
+        .bind(ids[0])
+        .execute(&t.db)
+        .await
+        .unwrap();
+    let app = app(&t).await;
+    let list = format!("/articles?view=unread&feed={feed}");
+
+    let first = get_html(&app, &format!("/articles/{}", ids[3]), Some(&list)).await;
+    let back = link(&first, "back");
+    assert!(back.starts_with(&format!("{list}&seen=")), "{back}");
+    assert!(back.ends_with(&format!("#article-{}", ids[3])), "{back}");
+
+    // The way back survives moving on to the next article.
+    let next = link(&first, "next-unread");
+    let second = get_html(&app, &next, Some("/articles/1")).await;
+    let back = link(&second, "back");
+    assert!(back.starts_with(&format!("{list}&seen=")), "{back}");
+
+    let html = get_html(&app, back.split('#').next().unwrap(), None).await;
+    assert_eq!(html.matches("class=\"article is-read\"").count(), 2);
+    assert_eq!(html.matches("class=\"article is-unread\"").count(), 1);
+    // A fresh unread list has unread articles only.
+    let html = get_html(&app, &list, None).await;
+    assert_eq!(html.matches("class=\"article is-read\"").count(), 0);
+
+    // Only article lists are accepted as the way back.
+    let html = get_html(
+        &app,
+        &format!("/articles/{}?back=https://evil.example/", ids[1]),
+        None,
+    )
+    .await;
+    assert!(link(&html, "back").starts_with("/articles?seen="));
+}
+
+#[tokio::test]
+async fn statistics_count_by_publication_date() {
+    let t = common::setup().await;
+    let busy = common::add_feed(&t.db, "https://busy.example/feed").await;
+    let quiet = common::add_feed(&t.db, "https://quiet.example/feed").await;
+    common::add_articles(&t.db, busy, "a", 5).await;
+    let old = common::add_articles(&t.db, quiet, "b", 2).await;
+    // Seen today, but published 10 and 60 days ago.
+    for (id, days) in old.iter().zip([10, 60]) {
+        sqlx::query("UPDATE articles SET published_at = ? WHERE id = ?")
+            .bind(db::now() - days * 86_400)
+            .bind(id)
+            .execute(&t.db)
+            .await
+            .unwrap();
+    }
+    // A date in the future counts as today.
+    sqlx::query("UPDATE articles SET published_at = ? WHERE id = 1")
+        .bind(db::now() + 5 * 86_400)
+        .execute(&t.db)
+        .await
+        .unwrap();
+    let app = app(&t).await;
+    for (range, total, silent) in [
+        ("7", 5, "1 without new articles"),
+        ("30", 6, "every feed published something"),
+        ("90", 7, "every feed published something"),
+        // Longer than the retention: not offered, falls back to 30 days.
+        ("365", 6, "every feed published something"),
+    ] {
+        let html = get_html(&app, &format!("/statistics?range={range}"), None).await;
+        assert!(
+            html.contains(&format!("<div class=\"stat-value\">{total}</div>")),
+            "{range}"
+        );
+        assert!(html.contains(silent), "{range}");
+        assert!(!html.contains("range=365"));
+        assert!(html.find("busy.example").unwrap() < html.find("quiet.example").unwrap());
     }
 }

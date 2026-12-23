@@ -228,7 +228,7 @@
         else move(-1);
         break;
       case "o": case "Enter":
-        done = !reading && follow(kb("open", li));
+        done = !reading && click(kb("open", li));
         break;
       case "v":
         var orig = kb("original", reading ? null : li);
@@ -255,6 +255,55 @@
     var li = focused();
     if (li) li.classList.add("kb-focus");
   });
+})();
+
+// Article list: coming back from an article shows it as read instead of
+// dropping it from the unread list. `seen` in the address tells the server
+// since when; it is set when an article is opened, so the back button finds
+// it too. A page restored from memory is reloaded for the new read state.
+(function () {
+  document.addEventListener("click", function (e) {
+    var a = e.target.closest && e.target.closest('li.article a[href^="/articles/"]');
+    var list = a && a.closest("ul[data-seen]");
+    if (!list) return;
+    var url = new URL(location.href);
+    if (url.searchParams.has("seen")) return;
+    url.searchParams.set("seen", list.dataset.seen);
+    history.replaceState(history.state, "", url);
+  }, true);
+  window.addEventListener("pageshow", function (e) {
+    if (e.persisted && document.querySelector("li.article")) location.reload();
+  });
+})();
+
+// Statistics: tooltip for chart marks. data-tip holds a heading line and the
+// value below it.
+(function () {
+  var tip = null;
+  function show(g, x, y) {
+    if (!tip) {
+      tip = document.createElement("div");
+      tip.className = "chart-tip";
+      tip.append(document.createElement("span"), document.createElement("strong"));
+      document.body.appendChild(tip);
+    }
+    var lines = g.getAttribute("data-tip").split("\n");
+    tip.firstChild.textContent = lines[0];
+    tip.lastChild.textContent = lines[1];
+    tip.hidden = false;
+    var w = tip.offsetWidth, h = tip.offsetHeight;
+    var left = x + 14 + w > innerWidth ? x - 14 - w : x + 14;
+    tip.style.left = Math.max(4, left) + "px";
+    tip.style.top = Math.max(4, Math.min(y - h / 2, innerHeight - h - 4)) + "px";
+  }
+  function hide() { if (tip) tip.hidden = true; }
+  function onPointer(e) {
+    var g = e.target.closest && e.target.closest(".chart [data-tip]");
+    if (g) show(g, e.clientX, e.clientY); else hide();
+  }
+  document.addEventListener("pointermove", onPointer);
+  document.addEventListener("pointerdown", onPointer);
+  document.addEventListener("scroll", hide, true);
 })();
 
 // Digest pictures are loaded from the publishers' sites: drop a picture

@@ -1,5 +1,14 @@
 # Changelog
 
+## 0.9.0
+
+- New page *Statistics*: how many articles each feed published in the last 7, 30 or 90 days (or a year, if
+  *Retention* is long enough), with the average per day, the share and the latest article, plus a chart
+  over time.
+- Going back from an article to the unread list keeps the article there, greyed out and marked as read,
+  instead of dropping it or still showing it as unread. The list opens at that article, also after moving
+  on to other articles, and keeps its filters.
+
 ## 0.8.0
 
 - Digest stories contain the essential information of their articles and may be longer. The AI now gets

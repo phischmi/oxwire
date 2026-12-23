@@ -48,6 +48,7 @@ pub static TR: Tr = Tr {
     nav_feeds: "Feeds",
     nav_topics: "Topics",
     nav_digests: "Archive",
+    nav_stats: "Statistics",
     nav_settings: "Settings",
     switch_lang: "Auf Deutsch umschalten",
     toggle_theme: "Appearance",
@@ -135,6 +136,7 @@ pub static TR: Tr = Tr {
     no_articles_found: "No articles found.",
     older: "Older",
     newer: "Newer",
+    badge_read: "read",
     badge_open: "pending",
     badge_open_hint: "Goes into the next digest",
     badge_acked_hint: "Already covered by a digest or acknowledged",
@@ -489,6 +491,46 @@ pub static TR: Tr = Tr {
         }
     },
     format_datetime: "%Y-%m-%d %H:%M",
+    format_date: "%Y-%m-%d",
+    format_date_short: "%b %-d",
+    stat_range: "Period",
+    stat_range_days: |d| {
+        if d == 365 {
+            "1 year".into()
+        } else {
+            format!("{d} days")
+        }
+    },
+    stat_published: "Articles published",
+    stat_per_day: |n| format!("Ø {n} per day"),
+    stat_active_feeds: "Active feeds",
+    stat_silent: |n| match n {
+        0 => "every feed published something".into(),
+        n => format!("{n} without new articles"),
+    },
+    stat_top_feed: "Most active feed",
+    stat_n_articles: |count, n| {
+        if count == 1 {
+            "1 article".into()
+        } else {
+            format!("{n} articles")
+        }
+    },
+    stat_chart_day: "Articles per day",
+    stat_chart_week: "Articles per week",
+    stat_week_of: |d| format!("Week of {d}"),
+    stat_as_table: "Show as table",
+    stat_col_date: "Date",
+    stat_no_articles: "No articles in this period.",
+    stat_by_feed: "Articles by feed",
+    stat_col_per_day: "Ø per day",
+    stat_col_share: "Share",
+    stat_col_latest: "Latest",
+    stat_hint: |days| {
+        format!(
+            "Counts what the feeds have delivered since you subscribed, by publication date. Articles are stored for {days} days (Settings → Retention), so longer periods are not offered."
+        )
+    },
     ago_future: "in the future",
     ago_now: "just now",
     ago_minutes: |count| {

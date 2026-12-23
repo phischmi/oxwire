@@ -10,6 +10,7 @@ pub mod greader;
 pub mod oauth;
 pub mod push;
 pub mod settings;
+pub mod stats;
 pub mod topics;
 pub mod ui_sessions;
 
