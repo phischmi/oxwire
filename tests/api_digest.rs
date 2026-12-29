@@ -234,6 +234,25 @@ async fn nothing_pending_makes_no_request() {
 }
 
 #[tokio::test]
+async fn the_minimum_applies_to_scheduled_runs_only() {
+    let t = common::setup().await;
+    let (mock, cfg) = mock_api(&t).await;
+    let feed = common::add_feed(&t.db, "https://news.example/feed").await;
+    let ids = common::add_articles(&t.db, feed, "Artikel", 2).await;
+    db::settings::set(&t.db, "min_articles", 3).await.unwrap();
+    let runner = runner(&t, &cfg);
+
+    let report = runner.run(Trigger::Schedule).await.unwrap().unwrap();
+    assert_eq!(report.status, "too_few");
+    assert!(mock.requests().is_empty());
+    assert_eq!(open_count(&t.db).await, 2);
+
+    mock.answer(200, reply(story_digest(&ids)));
+    let report = runner.run(Trigger::Manual).await.unwrap().unwrap();
+    assert_eq!(report.status, "ok", "{report:?}");
+}
+
+#[tokio::test]
 async fn a_rejected_digest_is_sent_back_once_with_the_reason() {
     let t = common::setup().await;
     let (mock, cfg) = mock_api(&t).await;

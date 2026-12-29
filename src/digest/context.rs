@@ -45,11 +45,12 @@ not drop important news because of it.
 sections – one per topic, with the exact topic names – each with stories (your own short \
 headline, plain text, article_ids). Do not add links or Markdown headings – oxwire adds \
 pictures, sources and layout.
-- A story's text must contain the essential information of its articles, so that the user does \
-not have to open them: what happened, who is involved, the concrete figures, dates, prices, \
-versions and names, and the reason or consequence. Name the answer itself, never just announce \
-that the article has it. Use as many sentences as that takes: often three to six, more for \
-complex stories (then in short paragraphs), fewer for simple ones. No filler and no repetition.
+- A story's text is a TL;DR of its articles: usually two or three short sentences, one if that \
+says it all, at most four for a big or complex story, in one paragraph. Start with the core of \
+the news, then only the figures, dates, prices, versions or names that matter most, and the \
+consequence. Name the answer itself, never just announce that the article has it. Leave out \
+background, side aspects and quotes: whoever wants more opens the article. Do not repeat the \
+headline.
 - An article's text field, if present, holds the article itself (long ones are cut); base the \
 story on it. If there is only a teaser, keep to what it says and never fill gaps from your own \
 knowledge.";

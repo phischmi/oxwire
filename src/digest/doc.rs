@@ -58,9 +58,9 @@ pub struct SectionInput {
 pub struct ItemInput {
     /// Your own short headline for the story.
     pub headline: String,
-    /// The essential information of the articles, as long as that takes. Plain
-    /// text; **bold** and blank lines between paragraphs are allowed. No links –
-    /// sources are added by oxwire.
+    /// TL;DR of the articles: usually two or three short sentences, at most
+    /// four. Plain text, **bold** is allowed. No links – sources are added by
+    /// oxwire.
     #[serde(default)]
     pub text: String,
     /// Ids of the articles (from get_pending_articles) this story is based on,

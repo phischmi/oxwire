@@ -80,6 +80,7 @@ async fn api_card(s: &AppState, lang: Lang, now: i64) -> AppResult<Option<ApiCar
             let what = match r.status.as_str() {
                 "running" => lang.tr().dashboard_running.to_string(),
                 "empty" => lang.tr().dashboard_nothing_pending.to_string(),
+                "too_few" => lang.tr().dashboard_too_few.to_string(),
                 "error" => {
                     class = "danger";
                     error = r.error.clone();
@@ -179,13 +180,14 @@ pub(super) async fn dashboard(
     let stale = settings.stale_ack_hours * 3600;
 
     let (ack_class, ack_headline) = match st.last_ack {
-        None if st.open == 0 => ("", lang.tr().dashboard_none_yet.to_string()),
+        None if st.ready_since.is_none() => ("", lang.tr().dashboard_none_yet.to_string()),
         None => ("danger", lang.tr().dashboard_never.to_string()),
         Some(t) => {
-            let age = now - t;
-            let class = if age < stale || st.open == 0 {
+            // Waiting for enough articles is not a missed run.
+            let due = now - st.ready_since.map_or(now, |r| r.max(t));
+            let class = if due < stale {
                 "ok"
-            } else if age < 2 * stale {
+            } else if due < 2 * stale {
                 "warn"
             } else {
                 "danger"
@@ -234,6 +236,9 @@ pub(super) async fn dashboard(
         open: st.open,
         unread: db::articles::count_unread(&s.db).await?,
         oldest_open: match st.oldest_open {
+            Some(_) if st.ready_since.is_none() => {
+                (lang.tr().dashboard_minimum)(&settings.min_articles)
+            }
             Some(t) => (lang.tr().dashboard_oldest)(&lang.ago(t, now)),
             None => lang.tr().dashboard_all_done.into(),
         },

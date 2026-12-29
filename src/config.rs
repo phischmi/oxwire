@@ -11,6 +11,7 @@ use url::Url;
 pub struct SettingDefaults {
     pub poll_interval_min: i64,
     pub batch_limit: i64,
+    pub min_articles: i64,
     pub auto_ack_days: i64,
     pub teaser_chars: i64,
     pub article_chars: i64,
@@ -135,6 +136,7 @@ impl Config {
         let defaults = SettingDefaults {
             poll_interval_min: parse_var("OXWIRE_POLL_INTERVAL_MIN", 30)?,
             batch_limit: parse_var("OXWIRE_BATCH_LIMIT", 150)?,
+            min_articles: parse_var("OXWIRE_MIN_ARTICLES", 10)?,
             auto_ack_days: parse_var("OXWIRE_AUTO_ACK_DAYS", 3)?,
             teaser_chars: parse_var("OXWIRE_TEASER_CHARS", 500)?,
             article_chars: parse_var("OXWIRE_ARTICLE_CHARS", 4000)?,
@@ -230,6 +232,7 @@ impl Config {
             defaults: SettingDefaults {
                 poll_interval_min: 30,
                 batch_limit: 150,
+                min_articles: 0,
                 auto_ack_days: 3,
                 teaser_chars: 500,
                 article_chars: 4000,

@@ -87,7 +87,7 @@ pub(super) struct SettingsPage {
 /// Feedback rows shown in the settings.
 const FEEDBACK_SHOWN: i64 = 50;
 
-pub(super) fn setting_meta(lang: Lang) -> [(&'static str, &'static str, &'static str); 7] {
+pub(super) fn setting_meta(lang: Lang) -> [(&'static str, &'static str, &'static str); 8] {
     [
         (
             "poll_interval_min",
@@ -98,6 +98,11 @@ pub(super) fn setting_meta(lang: Lang) -> [(&'static str, &'static str, &'static
             "batch_limit",
             lang.tr().setting_batch_limit_label,
             lang.tr().setting_batch_limit_hint,
+        ),
+        (
+            "min_articles",
+            lang.tr().setting_min_articles_label,
+            lang.tr().setting_min_articles_hint,
         ),
         (
             "auto_ack_days",
@@ -139,6 +144,7 @@ pub(super) async fn settings_view(
     let value = |k: &str| match k {
         "poll_interval_min" => (cur.poll_interval_min, d.poll_interval_min),
         "batch_limit" => (cur.batch_limit, d.batch_limit),
+        "min_articles" => (cur.min_articles, d.min_articles),
         "auto_ack_days" => (cur.auto_ack_days, d.auto_ack_days),
         "teaser_chars" => (cur.teaser_chars, d.teaser_chars),
         "article_chars" => (cur.article_chars, d.article_chars),

@@ -282,6 +282,7 @@ pub static TR: Tr = Tr {
     dashboard_no_run_yet: "No run yet",
     dashboard_running: "running",
     dashboard_nothing_pending: "nothing pending",
+    dashboard_too_few: "too few articles",
     dashboard_failed: "failed",
     dashboard_estimated: "(estimated)",
     dashboard_this_month: "This month",
@@ -342,6 +343,8 @@ pub static TR: Tr = Tr {
     setting_poll_interval_min_hint: "How often each feed is fetched.",
     setting_batch_limit_label: "Batch limit",
     setting_batch_limit_hint: "Maximum articles per get_pending_articles.",
+    setting_min_articles_label: "Minimum for a digest",
+    setting_min_articles_hint: "No digest is written while fewer articles are pending; they wait for the next one and do not expire. 0 = no minimum. “Create now” ignores it.",
     setting_auto_ack_days_label: "Auto-acknowledge (days)",
     setting_auto_ack_days_hint: "Articles pending for longer are acknowledged automatically.",
     setting_teaser_chars_label: "Teaser length (characters)",
@@ -388,6 +391,7 @@ pub static TR: Tr = Tr {
     },
     dashboard_feeds_healthy: |interval| format!("all healthy · every {interval} min"),
     dashboard_feeds_failing: |n, interval| format!("{n} failing · every {interval} min"),
+    dashboard_minimum: |n| format!("next digest from {n} articles"),
     dashboard_oldest: |ago| format!("oldest {ago}"),
     dashboard_stale_warning: |hours| {
         format!("No digest acknowledged for over {hours} h – are the scheduled runs still working?")

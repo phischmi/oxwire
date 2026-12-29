@@ -16,7 +16,7 @@ in its web UI, as an Atom feed and as a feed in your reader app.
 
 ![Demo: feeds arrive, Claude writes the digest over MCP, oxwire lays it out with pictures and sources](docs/demo.gif)
 
-- **Digest with pictures:** headlines, the essentials of each story, source links. Pictures come from the
+- **Digest with pictures:** headlines, a short TL;DR of each story, source links. Pictures come from the
   articles, or from the article page if the feed has none.
 - **Steerable:** fixed topics, free-text preferences ("more local news, sports only for big events"),
   a thumbs up or down on each story ("more / less like this") and a memory of recent digests, so
@@ -75,7 +75,7 @@ A digest is structured; oxwire does the layout:
     { "topic": "Politics",
       "items": [
         { "headline": "Coalition agrees on next year's budget",
-          "text": "The essentials of the articles. **Bold** and paragraphs are allowed.",
+          "text": "TL;DR in two or three sentences. **Bold** is allowed.",
           "article_ids": [812, 799] } ] } ]
 }
 ```
@@ -89,7 +89,11 @@ you have not opened it, in the web UI or a reader app. Stories with news are rew
 names the old ones in `from_previous`), oxwire takes over the others unchanged, and the old digest is
 marked as read. Stories whose articles are all older than three days are left out.
 
-Articles that stay pending for too long (3 days by default) are acknowledged automatically, so an outage
+As long as fewer than 10 articles are pending (*Settings → Minimum for a digest*), no digest is written:
+`get_pending_articles` returns no batch, and the scheduled API run is skipped. The articles wait for the
+next digest. To get one anyway, use *Create now* or ask the assistant for it.
+
+Articles that stay pending for too long (3 days by default) although a digest was possible are acknowledged automatically, so an outage
 does not pile up forever.
 
 ## Requirements
@@ -202,12 +206,12 @@ merge noticeably worse than Claude.
 > Create my news digest with the oxwire connector.
 >
 > 1. Call `get_topics`.
-> 2. Call `get_pending_articles`. If `batch_id` is null, just answer "No new articles".
+> 2. Call `get_pending_articles`. If `batch_id` is null, just answer "No digest: too few new articles".
 > 3. Assign each article to exactly one topic by its content; `default_topic` is only a hint.
 >    Merge reports about the same event from different feeds into one story with all their article ids,
 >    the most relevant first. Do not repeat stories from `recent_digests` unless there is real news.
 > 4. Write in English: a title naming the two or three main stories, a short overview, and for each story
->    a headline and a factual text with the essential information of the articles, as long as that takes.
+>    a headline and a TL;DR of usually two or three short, factual sentences.
 >    If there is an `unread_digest`, update its stories via `from_previous`. Most important story first within each topic.
 > 5. Call `ack_batch` with the `batch_id` and the digest. If it is rejected, fix it and call it again.
 > 6. Reply with one sentence and the `digest_url`.
