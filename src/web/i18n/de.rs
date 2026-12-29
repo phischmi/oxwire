@@ -282,6 +282,7 @@ pub static TR: Tr = Tr {
     dashboard_no_run_yet: "Noch kein Lauf",
     dashboard_running: "läuft",
     dashboard_nothing_pending: "nichts offen",
+    dashboard_too_few: "zu wenige Artikel",
     dashboard_failed: "fehlgeschlagen",
     dashboard_estimated: "(geschätzt)",
     dashboard_this_month: "Diesen Monat",
@@ -342,6 +343,8 @@ pub static TR: Tr = Tr {
     setting_poll_interval_min_hint: "Wie oft jeder Feed abgerufen wird.",
     setting_batch_limit_label: "Batch-Limit",
     setting_batch_limit_hint: "Maximale Artikel pro get_pending_articles.",
+    setting_min_articles_label: "Mindestanzahl für einen Digest",
+    setting_min_articles_hint: "Sind weniger Artikel offen, wird kein Digest erstellt; sie warten auf den nächsten und verfallen nicht. 0 = keine Grenze. „Jetzt erstellen“ ignoriert sie.",
     setting_auto_ack_days_label: "Auto-Quittierung (Tage)",
     setting_auto_ack_days_hint: "Artikel, die länger offen sind, werden automatisch quittiert.",
     setting_teaser_chars_label: "Teaser-Länge (Zeichen)",
@@ -390,6 +393,7 @@ pub static TR: Tr = Tr {
     },
     dashboard_feeds_healthy: |interval| format!("alle ohne Fehler · alle {interval} Min."),
     dashboard_feeds_failing: |n, interval| format!("{n} mit Fehlern · alle {interval} Min."),
+    dashboard_minimum: |n| format!("nächster Digest ab {n} Artikeln"),
     dashboard_oldest: |ago| format!("ältester {ago}"),
     dashboard_stale_warning: |hours| {
         format!("Seit über {hours} Std. kein Digest quittiert – laufen die geplanten Läufe noch?")

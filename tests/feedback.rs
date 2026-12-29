@@ -175,7 +175,10 @@ async fn the_assistant_gets_the_feedback() {
     let feed = common::add_feed(&t.db, "https://other.example/feed").await;
     common::add_articles(&t.db, feed, "b", 1).await;
     let Json(p) = mcp
-        .get_pending_articles(Parameters(oxwire::mcp::GetPendingParams { limit: None }))
+        .get_pending_articles(Parameters(oxwire::mcp::GetPendingParams {
+            limit: None,
+            ignore_minimum: false,
+        }))
         .await
         .unwrap();
     assert_eq!(p.feedback.len(), 1);

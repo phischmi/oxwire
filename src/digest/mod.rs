@@ -88,6 +88,10 @@ pub struct PendingBatch {
     pub batch_size: usize,
     /// Number of open articles in total (including this batch).
     pub total_pending: i64,
+    /// Set if no batch was created because fewer articles than this are open:
+    /// the user wants no digest yet.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub minimum: Option<i64>,
     /// Open articles that did not fit into this batch.
     pub remaining_after_batch: i64,
     pub articles: Vec<PendingArticle>,
@@ -213,7 +217,34 @@ impl DigestService {
         db::settings::load(&self.db, &self.cfg.defaults).await
     }
 
-    /// Snapshot the oldest open articles into a new batch.
+    /// (open articles, minimum) if some are open, but fewer than the user
+    /// wants for a digest.
+    pub async fn too_few_pending(&self) -> Result<Option<(i64, i64)>> {
+        let min = self.settings().await?.min_articles;
+        let open = self.count_pending().await?;
+        Ok((open > 0 && open < min).then_some((open, min)))
+    }
+
+    /// [`Self::create_batch`], but without a batch while there are too few
+    /// open articles.
+    pub async fn create_batch_if_enough(&self, limit: Option<i64>) -> Result<PendingBatch> {
+        let Some((open, min)) = self.too_few_pending().await? else {
+            return self.create_batch(limit).await;
+        };
+        db::settings::set_meta(&self.db, "last_pending_call", &db::now().to_string()).await?;
+        Ok(PendingBatch {
+            batch_id: None,
+            batch_size: 0,
+            total_pending: open,
+            minimum: Some(min),
+            remaining_after_batch: 0,
+            articles: vec![],
+            unread_digest: None,
+        })
+    }
+
+    /// Snapshot the oldest open articles into a new batch, regardless of the
+    /// minimum.
     pub async fn create_batch(&self, limit: Option<i64>) -> Result<PendingBatch> {
         let settings = self.settings().await?;
         let limit = limit.unwrap_or(settings.batch_limit).clamp(1, MAX_BATCH);
@@ -254,6 +285,7 @@ impl DigestService {
                 batch_id: None,
                 batch_size: 0,
                 total_pending,
+                minimum: None,
                 remaining_after_batch: 0,
                 articles: vec![],
                 unread_digest: None,
@@ -308,6 +340,7 @@ impl DigestService {
             batch_id: Some(batch_id),
             batch_size,
             total_pending,
+            minimum: None,
             remaining_after_batch: total_pending - batch_size as i64,
             articles,
             unread_digest,
@@ -548,15 +581,38 @@ impl DigestService {
         .await?)
     }
 
-    /// Acknowledge all open articles older than `days` (by first_seen_at).
+    /// Since when there are enough open articles for a digest: when the one
+    /// that reached the minimum was first seen. `None` while there are too few.
+    async fn ready_since(&self) -> Result<Option<i64>> {
+        let s = self.settings().await?;
+        Ok(sqlx::query_scalar(concat!(
+            "SELECT a.first_seen_at FROM articles a WHERE ",
+            pending_sql!(),
+            " ORDER BY a.first_seen_at LIMIT 1 OFFSET ?2"
+        ))
+        .bind(s.skip_read)
+        .bind((s.min_articles - 1).max(0))
+        .fetch_optional(&self.db)
+        .await?)
+    }
+
+    /// Acknowledge open articles older than `days` (by first_seen_at) that no
+    /// digest run picked up. Articles that only wait for the minimum stay
+    /// open: they expire once a digest has been possible for that long.
     pub async fn auto_ack_expired(&self, days: i64) -> Result<u64> {
         let now = db::now();
-        let n = sqlx::query(
-            "UPDATE articles SET status = 'acked', acked_at = ?1, ack_reason = 'auto_expired'
-             WHERE status = 'open' AND first_seen_at < ?2",
-        )
+        let cutoff = now - days * 86_400;
+        let overdue = self.ready_since().await?.is_some_and(|t| t < cutoff);
+        let n = sqlx::query(concat!(
+            "UPDATE articles AS a SET status = 'acked', acked_at = ?2, ack_reason = 'auto_expired'
+             WHERE a.status = 'open' AND a.first_seen_at < ?3 AND (?4 OR NOT (",
+            pending_sql!(),
+            "))"
+        ))
+        .bind(self.settings().await?.skip_read)
         .bind(now)
-        .bind(now - days * 86_400)
+        .bind(cutoff)
+        .bind(overdue)
         .execute(&self.db)
         .await?
         .rows_affected();
@@ -651,6 +707,7 @@ impl DigestService {
             last_ack,
             last_batch,
             oldest_open,
+            ready_since: self.ready_since().await?,
             last_digest,
             last_pending_call,
         })
@@ -663,6 +720,8 @@ pub struct Status {
     pub last_ack: Option<i64>,
     pub last_batch: Option<i64>,
     pub oldest_open: Option<i64>,
+    /// Since when there are enough open articles for a digest.
+    pub ready_since: Option<i64>,
     pub last_digest: Option<i64>,
     /// Last call of get_pending_articles (also when nothing was pending).
     pub last_pending_call: Option<i64>,

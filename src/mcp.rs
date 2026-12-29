@@ -38,7 +38,8 @@ Digest workflow (follow these steps in order):
 1. get_topics – the user's fixed topic list with descriptions, and the user's preferences \
 for the digest.
 2. get_pending_articles – returns a batch of open articles (oldest first) and a batch_id. \
-This call does not change anything; calling it again returns the same articles.
+This call does not change anything; calling it again returns the same articles. If batch_id is \
+null, stop here: nothing is open, or too few articles for the user's minimum.
 3. Write the digest:
 {DIGEST_RULES}
 4. ack_batch(batch_id, digest) – this stores and publishes the digest and marks exactly the \
@@ -74,6 +75,11 @@ pub struct GetPendingParams {
     /// Maximum number of articles in the batch (default: configured batch limit, max 500).
     #[serde(default)]
     pub limit: Option<i64>,
+    /// Return a batch even if fewer articles are open than the user's minimum
+    /// for a digest. Only if the user explicitly asks for a digest anyway,
+    /// never in a scheduled run.
+    #[serde(default)]
+    pub ignore_minimum: bool,
 }
 
 #[derive(Debug, Serialize, JsonSchema)]
@@ -179,18 +185,28 @@ impl OxwireMcp {
         has not read it – the new digest replaces it) and feedback (stories the \
         user rated \"more\" or \"less\" – weigh similar stories accordingly). After the digest has been \
         written, you MUST call ack_batch with this batch_id, otherwise the same articles show \
-        up again next run. If batch_id is null there is nothing to do and no ack is needed."
+        up again next run. If batch_id is null there is nothing to do and no ack is needed: nothing is open, or fewer articles than the user's minimum for a digest."
     )]
     pub async fn get_pending_articles(
         &self,
         Parameters(p): Parameters<GetPendingParams>,
     ) -> Result<Json<PendingResponse>, String> {
         let limit = p.limit.map(|l| l.clamp(1, MAX_BATCH));
-        let batch = self.digest.create_batch(limit).await.map_err(internal)?;
+        let batch = if p.ignore_minimum {
+            self.digest.create_batch(limit).await
+        } else {
+            self.digest.create_batch_if_enough(limit).await
+        }
+        .map_err(internal)?;
         let topics = self.digest.topic_list().await.map_err(internal)?;
-        let next_step = match &batch.batch_id {
-            None => "Nothing pending. No digest and no ack_batch needed.".to_string(),
-            Some(id) => format!(
+        let next_step = match (&batch.batch_id, batch.minimum) {
+            (None, Some(min)) => format!(
+                "Only {} open; the user wants a digest from {min} articles on. Write no digest \
+                 and do not call ack_batch. The articles stay open for a later run.",
+                batch.total_pending
+            ),
+            (None, None) => "Nothing pending. No digest and no ack_batch needed.".to_string(),
+            (Some(id), _) => format!(
                 "Assign each article to one topic, merge duplicates across feeds, then call \
                  ack_batch(batch_id=\"{id}\", digest={{sections: [...]}}) and post only a \
                  short note with the returned digest_url.{}",
@@ -229,8 +245,8 @@ impl OxwireMcp {
         name = "ack_batch",
         description = "Final step of a digest run. Pass the structured digest: optional title \
         (the two or three biggest stories) and intro, then sections – one per topic from \
-        get_topics – each with stories {headline, text: plain text with the essential \
-        information of the articles, as long as that takes, article_ids: the ids of the articles the \
+        get_topics – each with stories {headline, text: a TL;DR of the articles, usually \
+        two or three short sentences, at most four, article_ids: the ids of the articles the \
         story is based on, most relevant first, from_previous: the ids of the unread_digest stories \
         it updates, if any}. Stories of unread_digest that no story refers to are taken over \
         unchanged by oxwire. oxwire adds the \

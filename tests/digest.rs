@@ -320,7 +320,10 @@ async fn assistant_gets_preferences_and_recent_stories() {
 
     common::add_articles(&t.db, feed, "y", 1).await;
     let Json(p) = mcp
-        .get_pending_articles(Parameters(oxwire::mcp::GetPendingParams { limit: None }))
+        .get_pending_articles(Parameters(oxwire::mcp::GetPendingParams {
+            limit: None,
+            ignore_minimum: false,
+        }))
         .await
         .unwrap();
     assert_eq!(p.preferences.as_deref(), Some("Mehr Lokales\nkein Sport"));

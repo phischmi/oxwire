@@ -280,7 +280,7 @@ fn digest_schema() -> Value {
                                     "headline": {"type": "string"},
                                     "text": {
                                         "type": "string",
-                                        "description": "Plain text with the essential information of the articles; **bold** and blank lines between paragraphs are allowed. No links."
+                                        "description": "TL;DR of the articles: usually two or three short sentences of plain text, at most four; **bold** is allowed. No links."
                                     },
                                     "article_ids": {
                                         "type": "array",
@@ -418,7 +418,7 @@ impl Trigger {
 /// What a run did.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct RunReport {
-    /// `ok`, `empty` or `error` (as stored in `api_runs`).
+    /// `ok`, `empty`, `too_few` or `error` (as stored in `api_runs`).
     pub status: &'static str,
     pub digests: i64,
     pub digest_id: Option<i64>,
@@ -525,7 +525,13 @@ impl DigestRunner {
         let mut digests = 0;
         let mut digest_id = None;
         let mut result = Ok(());
+        let mut too_few = false;
         for _ in 0..MAX_BATCHES_PER_RUN {
+            // "Create now" writes a digest however few articles there are.
+            if trigger == Trigger::Schedule && self.digest.too_few_pending().await?.is_some() {
+                too_few = true;
+                break;
+            }
             let r = if model.is_empty() {
                 // Checked here, so a run with nothing pending stays free and quiet.
                 match self.digest.count_pending().await {
@@ -557,6 +563,7 @@ impl DigestRunner {
         let error = result.as_ref().err().map(|e| format!("{e:#}"));
         let status = match (&error, digests) {
             (Some(_), _) => "error",
+            (None, 0) if too_few => "too_few",
             (None, 0) => "empty",
             (None, _) => "ok",
         };

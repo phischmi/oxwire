@@ -10,6 +10,8 @@ use crate::config::SettingDefaults;
 pub struct Settings {
     pub poll_interval_min: i64,
     pub batch_limit: i64,
+    /// No digest as long as fewer articles are pending; 0 = no minimum.
+    pub min_articles: i64,
     pub auto_ack_days: i64,
     pub teaser_chars: i64,
     /// Article text per article handed to the assistant; 0 = teasers only.
@@ -32,6 +34,7 @@ pub struct Settings {
 pub const BOUNDS: &[(&str, i64, i64)] = &[
     ("poll_interval_min", 5, 1440),
     ("batch_limit", 10, 500),
+    ("min_articles", 0, 500),
     ("auto_ack_days", 1, 60),
     ("teaser_chars", 100, 2000),
     ("article_chars", 0, 20_000),
@@ -66,6 +69,7 @@ pub async fn load(db: &Db, d: &SettingDefaults) -> Result<Settings> {
     Ok(Settings {
         poll_interval_min: get("poll_interval_min", d.poll_interval_min),
         batch_limit: get("batch_limit", d.batch_limit),
+        min_articles: get("min_articles", d.min_articles),
         auto_ack_days: get("auto_ack_days", d.auto_ack_days),
         teaser_chars: get("teaser_chars", d.teaser_chars),
         article_chars: get("article_chars", d.article_chars),

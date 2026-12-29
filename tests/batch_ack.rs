@@ -360,3 +360,51 @@ async fn ack_marks_batch_read_unless_disabled() {
     s.housekeeping().await.unwrap();
     assert_eq!(db::articles::count_unread(&t.db).await.unwrap(), 2);
 }
+
+/// Below the minimum there is no batch, and the waiting articles neither
+/// expire nor count as a missed run.
+#[tokio::test]
+async fn too_few_articles_wait_for_the_next_digest() {
+    let t = common::setup().await;
+    let s = service(&t);
+    let feed = common::add_feed(&t.db, "https://a.example/feed").await;
+    common::add_articles(&t.db, feed, "old", 4).await;
+    let age = |days: i64| db::now() - days * 86_400;
+    sqlx::query("UPDATE articles SET first_seen_at = ?")
+        .bind(age(5))
+        .execute(&t.db)
+        .await
+        .unwrap();
+    db::settings::set(&t.db, "min_articles", 5).await.unwrap();
+
+    let b = s.create_batch_if_enough(None).await.unwrap();
+    assert!(b.batch_id.is_none() && b.articles.is_empty());
+    assert_eq!((b.total_pending, b.minimum), (4, Some(5)));
+    assert_eq!(s.auto_ack_expired(3).await.unwrap(), 0);
+    assert!(s.status().await.unwrap().ready_since.is_none());
+
+    // The fifth article makes a digest possible, with the old ones in it.
+    let new = common::add_articles(&t.db, feed, "new", 1).await;
+    assert_eq!(s.auto_ack_expired(3).await.unwrap(), 0);
+    let b = s.create_batch_if_enough(None).await.unwrap();
+    assert_eq!((b.batch_size, b.minimum), (5, None));
+
+    // Possible for too long without a run: the articles expire.
+    sqlx::query("UPDATE articles SET first_seen_at = ? WHERE id = ?")
+        .bind(age(4))
+        .bind(new[0])
+        .execute(&t.db)
+        .await
+        .unwrap();
+    assert_eq!(s.auto_ack_expired(3).await.unwrap(), 5);
+
+    // Read articles are not waiting for a digest and expire as usual.
+    let read = common::add_articles(&t.db, feed, "read", 1).await;
+    sqlx::query("UPDATE articles SET first_seen_at = ?, read_at = 1 WHERE id = ?")
+        .bind(age(4))
+        .bind(read[0])
+        .execute(&t.db)
+        .await
+        .unwrap();
+    assert_eq!(s.auto_ack_expired(3).await.unwrap(), 1);
+}

@@ -1,5 +1,15 @@
 # Changelog
 
+## 0.10.0
+
+- Digest stories are shorter again: a TL;DR of usually two or three sentences, four at most.
+- New setting *Minimum for a digest* (default 10, 0 = no minimum, `OXWIRE_MIN_ARTICLES`): while fewer
+  articles are pending, no digest is written, neither via MCP nor at the scheduled times. The articles
+  wait for the next digest and do not expire meanwhile; the dashboard does not warn. *Create now*
+  ignores the minimum.
+- If your scheduled task's prompt describes the length of the texts, change it to the new example in the
+  README.
+
 ## 0.9.0
 
 - New page *Statistics*: how many articles each feed published in the last 7, 30 or 90 days (or a year, if

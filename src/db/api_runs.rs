@@ -85,7 +85,7 @@ pub async fn last(db: &Db) -> Result<Option<ApiRun>> {
 pub async fn usage_since(db: &Db, since: i64) -> Result<Vec<(String, i64, i64, i64)>> {
     Ok(sqlx::query_as(
         "SELECT model, count(*), sum(input_tokens), sum(output_tokens)
-         FROM api_runs WHERE started_at >= ? AND status != 'empty'
+         FROM api_runs WHERE started_at >= ? AND status NOT IN ('empty', 'too_few')
          GROUP BY model ORDER BY model",
     )
     .bind(since)
